@@ -1,0 +1,38 @@
+# Unity (game/)
+game/[Ll]ibrary/
+game/[Tt]emp/
+game/[Oo]bj/
+game/[Bb]uild/
+game/[Bb]uilds/
+game/[Ll]ogs/
+game/[Uu]ser[Ss]ettings/
+game/[Mm]emoryCaptures/
+game/*.csproj
+game/*.sln
+game/*.slnx
+game/*.unityproj
+game/*.pidb
+game/*.booproj
+game/*.userprefs
+game/.vsconfig
+*.apk
+*.aab
+*.unitypackage
+
+# .NET (api/)
+bin/
+obj/
+*.user
+TestResults/
+
+# Editors / OS
+.vs/
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+.DS_Store
+
+# Secrets
+.env
+appsettings.*.local.json

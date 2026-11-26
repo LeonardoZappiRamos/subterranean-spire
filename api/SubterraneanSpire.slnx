@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SubterraneanSpire.Api.Tests/SubterraneanSpire.Api.Tests.csproj" />
+  <Project Path="SubterraneanSpire.Api/SubterraneanSpire.Api.csproj" />
+</Solution>
