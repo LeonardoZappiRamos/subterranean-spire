@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using SubterraneanSpire.Combat;
+using SubterraneanSpire.Player;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Tilemaps;
+using UnityEngine.U2D;
+using Object = UnityEngine.Object;
+
+namespace SubterraneanSpire.EditorTools
+{
+    // One click builds a playable placeholder room (art, tiles, prefabs, scene) so gameplay
+    // can be tested before real art exists. Re-running overwrites everything it generated.
+    public static class RoomSceneBuilder
+    {
+        const string ArtDir = "Assets/Art/Placeholder";
+        const string PrefabDir = "Assets/Prefabs";
+        const string ScenePath = "Assets/Scenes/Room.unity";
+        const string HeroSheetPath = "Assets/Art/Hero/hero.png";
+        static readonly string[] HeroRows = { "down", "up", "side" };  // = HeroAnimator field names
+        const int HeroColumns = 6;
+        const int Ppu = 16;
+        const int RefWidth = 320, RefHeight = 180;   // integer-scales to 720p (4x) and 1080p (6x)
+        const int RoomWidth = 20, RoomHeight = 11;   // tiles incl. walls, fits the reference resolution
+
+        [MenuItem("Spire/Build Placeholder Room Scene")]
+        public static void Build()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+
+            // Must come first: opening a scene unloads unreferenced assets, which would null out
+            // the tiles/material/prefab created below before they get assigned.
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            Directory.CreateDirectory(ArtDir);
+            Directory.CreateDirectory(PrefabDir);
+            Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
+
+            // Readability hierarchy: dark floor, clear walls, vivid player and projectiles.
+            var floorTile = CreateTile("Floor", new Color32(38, 34, 44, 255), new Color32(46, 41, 53, 255), Tile.ColliderType.None);
+            var wallTile = CreateTile("Wall", new Color32(96, 88, 110, 255), new Color32(72, 65, 84, 255), Tile.ColliderType.Grid);
+            var hero = ImportHeroSheet();
+            var projectileSprite = SavePng("Projectile", 4, (x, y) => new Color32(255, 230, 90, 255));
+
+            var frictionless = new PhysicsMaterial2D("Frictionless") { friction = 0f, bounciness = 0f };
+            AssetDatabase.CreateAsset(frictionless, ArtDir + "/Frictionless.physicsMaterial2D");
+
+            var projectilePrefab = BuildProjectilePrefab(projectileSprite);
+
+            var center = new Vector3(RoomWidth / 2f, RoomHeight / 2f, 0f);
+
+            BuildCamera(center);
+            BuildRoom(floorTile, wallTile);
+            BuildPlayer(center, hero, frictionless, projectilePrefab);
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            AssetDatabase.SaveAssets();
+            Debug.Log($"Placeholder room built: {ScenePath}");
+        }
+
+        static void BuildCamera(Vector3 center)
+        {
+            var go = new GameObject("Main Camera", typeof(Camera), typeof(PixelPerfectCamera)) { tag = "MainCamera" };
+            go.transform.position = center + Vector3.back * 10f;
+
+            var cam = go.GetComponent<Camera>();
+            cam.orthographic = true;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Color.black;
+
+            var ppc = go.GetComponent<PixelPerfectCamera>();
+            ppc.assetsPPU = Ppu;
+            ppc.refResolutionX = RefWidth;
+            ppc.refResolutionY = RefHeight;
+        }
+
+        static void BuildRoom(TileBase floorTile, TileBase wallTile)
+        {
+            var grid = new GameObject("Grid", typeof(Grid));
+            var floor = CreateTilemap(grid.transform, "Floor", -10);
+            var walls = CreateTilemap(grid.transform, "Walls", -5);
+
+            var wallBody = walls.gameObject.AddComponent<Rigidbody2D>();
+            wallBody.bodyType = RigidbodyType2D.Static;
+            var wallCollider = walls.gameObject.AddComponent<TilemapCollider2D>();
+            var composite = walls.gameObject.AddComponent<CompositeCollider2D>();
+            composite.geometryType = CompositeCollider2D.GeometryType.Polygons;
+            wallCollider.compositeOperation = Collider2D.CompositeOperation.Merge;
+
+            for (var x = 0; x < RoomWidth; x++)
+            for (var y = 0; y < RoomHeight; y++)
+            {
+                var isWall = x == 0 || y == 0 || x == RoomWidth - 1 || y == RoomHeight - 1;
+                (isWall ? walls : floor).SetTile(new Vector3Int(x, y, 0), isWall ? wallTile : floorTile);
+            }
+        }
+
+        static void BuildPlayer(Vector3 position, Sprite[][] hero, PhysicsMaterial2D material, Projectile projectilePrefab)
+        {
+            var go = new GameObject("Player",
+                typeof(SpriteRenderer), typeof(Rigidbody2D), typeof(CircleCollider2D),
+                typeof(PlayerMovement), typeof(PlayerShooting), typeof(HeroAnimator));
+            go.transform.position = position;
+
+            var renderer = go.GetComponent<SpriteRenderer>();
+            renderer.sprite = hero[0][0];
+            renderer.sortingOrder = 10;
+
+            var animator = new SerializedObject(go.GetComponent<HeroAnimator>());
+            for (var row = 0; row < HeroRows.Length; row++)
+            {
+                var frames = animator.FindProperty(HeroRows[row]);
+                frames.arraySize = HeroColumns;
+                for (var col = 0; col < HeroColumns; col++)
+                    frames.GetArrayElementAtIndex(col).objectReferenceValue = hero[row][col];
+            }
+            animator.ApplyModifiedPropertiesWithoutUndo();
+
+            var body = go.GetComponent<Rigidbody2D>();
+            body.gravityScale = 0f;
+            body.constraints = RigidbodyConstraints2D.FreezeRotation;
+            body.interpolation = RigidbodyInterpolation2D.Interpolate;
+
+            var collider = go.GetComponent<CircleCollider2D>();
+            collider.radius = 0.35f;
+            collider.sharedMaterial = material;
+
+            var shooting = new SerializedObject(go.GetComponent<PlayerShooting>());
+            shooting.FindProperty("projectilePrefab").objectReferenceValue = projectilePrefab;
+            shooting.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static Projectile BuildProjectilePrefab(Sprite sprite)
+        {
+            var go = new GameObject("Projectile",
+                typeof(SpriteRenderer), typeof(Rigidbody2D), typeof(CircleCollider2D), typeof(Projectile));
+
+            var renderer = go.GetComponent<SpriteRenderer>();
+            renderer.sprite = sprite;
+            renderer.sortingOrder = 5;
+
+            var body = go.GetComponent<Rigidbody2D>();
+            body.gravityScale = 0f;
+            body.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+
+            var collider = go.GetComponent<CircleCollider2D>();
+            collider.isTrigger = true;
+            collider.radius = 0.125f;
+
+            var prefab = PrefabUtility.SaveAsPrefabAsset(go, PrefabDir + "/Projectile.prefab");
+            Object.DestroyImmediate(go);
+            return prefab.GetComponent<Projectile>();
+        }
+
+        static Tilemap CreateTilemap(Transform parent, string name, int sortingOrder)
+        {
+            var go = new GameObject(name, typeof(Tilemap), typeof(TilemapRenderer));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<TilemapRenderer>().sortingOrder = sortingOrder;
+            return go.GetComponent<Tilemap>();
+        }
+
+        static Tile CreateTile(string name, Color32 baseColor, Color32 detailColor, Tile.ColliderType collider)
+        {
+            var tile = ScriptableObject.CreateInstance<Tile>();
+            tile.sprite = SavePng(name, Ppu, (x, y) => (x + y) % 8 == 0 ? detailColor : baseColor);
+            tile.colliderType = collider;
+            AssetDatabase.CreateAsset(tile, $"{ArtDir}/{name}Tile.asset");
+            return tile;
+        }
+
+        // Slices hero.png (made by game/ArtSource/hero_sprites.py): rows down/up/side, 6 frames each.
+        // Returns sprites as [row][column]; row order matches HeroAnimator's fields.
+        static Sprite[][] ImportHeroSheet()
+        {
+            AssetDatabase.ImportAsset(HeroSheetPath); // the PNG is written outside Unity
+            var importer = PixelArtImporter(HeroSheetPath);
+            importer.spriteImportMode = SpriteImportMode.Multiple;
+
+            var height = HeroRows.Length * Ppu;
+            var slices = new List<SpriteMetaData>();
+            for (var row = 0; row < HeroRows.Length; row++)
+            for (var col = 0; col < HeroColumns; col++)
+                slices.Add(new SpriteMetaData
+                {
+                    name = $"hero_{HeroRows[row]}_{col}",
+                    rect = new Rect(col * Ppu, height - (row + 1) * Ppu, Ppu, Ppu), // texture y grows upward
+                    alignment = (int)SpriteAlignment.Center,
+                    pivot = new Vector2(0.5f, 0.5f),
+                });
+#pragma warning disable CS0618 // spritesheet is deprecated, but still the shortest way to slice a fixed grid
+            importer.spritesheet = slices.ToArray();
+#pragma warning restore CS0618
+            importer.SaveAndReimport();
+
+            var byName = AssetDatabase.LoadAllAssetsAtPath(HeroSheetPath).OfType<Sprite>().ToDictionary(s => s.name);
+            return HeroRows
+                .Select(row => Enumerable.Range(0, HeroColumns).Select(col => byName[$"hero_{row}_{col}"]).ToArray())
+                .ToArray();
+        }
+
+        // Writes a solid/patterned PNG and imports it with the project's pixel-art settings.
+        static Sprite SavePng(string name, int size, Func<int, int, Color32> pixel)
+        {
+            var texture = new Texture2D(size, size);
+            var pixels = new Color32[size * size];
+            for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+                pixels[y * size + x] = pixel(x, y);
+            texture.SetPixels32(pixels);
+
+            var path = $"{ArtDir}/{name}.png";
+            File.WriteAllBytes(path, texture.EncodeToPNG());
+            Object.DestroyImmediate(texture);
+
+            AssetDatabase.ImportAsset(path);
+            var importer = PixelArtImporter(path);
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+
+        // 16 PPU, Point filter, no compression, no mipmaps (see AGENTS.md art rules).
+        static TextureImporter PixelArtImporter(string path)
+        {
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spritePixelsPerUnit = Ppu;
+            importer.filterMode = FilterMode.Point;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.mipmapEnabled = false;
+            return importer;
+        }
+    }
+}
