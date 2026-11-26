@@ -2,6 +2,8 @@
 
 Subterranean Spire: top-down pixel-art roguelite arcade (Unity 2D, C#) with a global score podium served by its own API. Full design in `Subterranean Spire - Game Design Document (GDD).pdf`; decisions below override the GDD where they differ.
 
+Progress lives in [ROADMAP.md](ROADMAP.md): when you finish a roadmap item, tick its box and update the status line in the same commit.
+
 ## Layout
 
 - `game/`: Unity 6 project (editor 6000.6.11f1; packages: 2D feature set, Input System, uGUI). Scripts in `game/Assets/Scripts/`.

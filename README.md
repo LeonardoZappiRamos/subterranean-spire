@@ -1,7 +1,7 @@
 # Subterranean Spire
 
 Top-down pixel-art roguelite arcade (Unity 2D) with a global score podium backed by its own API.
-Design: [Subterranean Spire - Game Design Document (GDD).pdf](Subterranean%20Spire%20-%20Game%20Design%20Document%20(GDD).pdf)
+Design: [Subterranean Spire - Game Design Document (GDD).pdf](Subterranean%20Spire%20-%20Game%20Design%20Document%20(GDD).pdf) · Progress: [ROADMAP.md](ROADMAP.md)
 
 | Folder | What |
 |---|---|
