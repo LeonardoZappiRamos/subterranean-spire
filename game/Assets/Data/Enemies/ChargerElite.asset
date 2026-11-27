@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b886d4ac1e366d149bfc8146f7888436, type: 3}
+  m_Name: ChargerElite
+  m_EditorClassIdentifier: Assembly-CSharp::SubterraneanSpire.Enemies.EnemyData
+  prefab: {fileID: 3622530697156056074, guid: 69230d9eeeb7125429ac2fb0606c1e0d, type: 3}
+  maxHealth: 10
+  moveSpeed: 1.5
+  contactDamage: 1
+  attackSpeed: 1.5
+  minFloor: 5
+  tint: {r: 1, g: 0.55, b: 0.55, a: 1}
+  scale: 1.2

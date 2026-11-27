@@ -35,7 +35,7 @@ namespace SubterraneanSpire.Player
             nextShotTime = Time.time + 1f / fireRate;
             // ponytail: Instantiate/Destroy per shot; pool if the profiler shows GC spikes on WebGL.
             var projectile = Instantiate(projectilePrefab, (Vector2)transform.position + dir * spawnOffset, Quaternion.identity);
-            projectile.Launch(dir * projectileSpeed + body.linearVelocity * inheritVelocity, range / projectileSpeed, damage, body);
+            projectile.Launch(dir * projectileSpeed + body.linearVelocity * inheritVelocity, range / projectileSpeed, damage, hostile: false);
         }
 
         Vector2 AimDirection()
