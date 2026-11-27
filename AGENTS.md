@@ -34,7 +34,7 @@ Unity code can only be compiled by opening `game/` in the Unity Editor.
 ## Scope decisions
 
 - **MVP**: 1 room per floor (floor index = room index). Multi-room floors and Elite/Guardian rooms every 5 floors are **Post-MVP**.
-- **Rooms**: 12–15 hand-made Tilemap prefab layouts; enemy spawns and rewards procedural per floor.
+- **Rooms**: 12–15 hand-made layouts as text grids in `game/ArtSource/rooms.txt`, turned into Tilemap prefabs by the room builder; central trapdoor opens when the room is clear. Enemy spawns and rewards procedural per floor.
 - **Enemies (MVP)**: Chaser, Ranged Shooter, Charger/Dasher; stronger variants from floor 5 in normal rooms.
 - **Controls**: WASD moves (8 directions, wall sliding); arrow keys shoot (4 directions, projectile inherits part of player velocity).
 - **Combo**: starts 1.0x, +0.2x per kill, +0.5x for a no-hit room, cap 5.0x, -0.2x every 4s without a kill (paused while no enemies are alive), reset to 1.0x on hit.

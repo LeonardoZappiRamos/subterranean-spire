@@ -13,6 +13,7 @@ namespace SubterraneanSpire.Enemies
         public float contactDamage = 1f;
         public float attackSpeed = 1f;     // divides attack cooldowns
         public int minFloor = 1;           // first floor this enemy can spawn on
+        public float weight = 1f;          // relative spawn chance among the kinds allowed on a floor
         public Color tint = Color.white;
         public float scale = 1f;
     }

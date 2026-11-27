@@ -5,6 +5,7 @@ using System.Linq;
 using SubterraneanSpire.Combat;
 using SubterraneanSpire.Enemies;
 using SubterraneanSpire.Player;
+using SubterraneanSpire.Rooms;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -14,13 +15,16 @@ using Object = UnityEngine.Object;
 
 namespace SubterraneanSpire.EditorTools
 {
-    // One click builds a playable placeholder room (art, tiles, prefabs, scene) so gameplay
+    // One click builds the playable placeholder game (art, tiles, room prefabs, enemies, scene) so gameplay
     // can be tested before real art exists. Re-running overwrites everything it generated.
     public static class RoomSceneBuilder
     {
         const string ArtDir = "Assets/Art/Placeholder";
         const string PrefabDir = "Assets/Prefabs";
         const string EnemyDataDir = "Assets/Data/Enemies";
+        const string FloorScalingPath = "Assets/Data/FloorScaling.asset";
+        const string RoomDir = "Assets/Prefabs/Rooms";
+        const string RoomsSourcePath = "ArtSource/rooms.txt";  // relative to the Unity project folder
         const string ScenePath = "Assets/Scenes/Room.unity";
         const string HeroSheetPath = "Assets/Art/Hero/hero.png";
         static readonly string[] HeroRows = { "down", "up", "side" };  // = HeroAnimator field names
@@ -47,8 +51,13 @@ namespace SubterraneanSpire.EditorTools
             Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
 
             // Readability hierarchy: dark floor, clear walls, vivid player and projectiles.
-            var floorTile = CreateTile("Floor", new Color32(38, 34, 44, 255), new Color32(46, 41, 53, 255), Tile.ColliderType.None);
-            var wallTile = CreateTile("Wall", new Color32(96, 88, 110, 255), new Color32(72, 65, 84, 255), Tile.ColliderType.Grid);
+            var floorTile = CreateTile("Floor", Tile.ColliderType.None,
+                (x, y) => (x + y) % 8 == 0 ? new Color32(46, 41, 53, 255) : new Color32(38, 34, 44, 255));
+            var wallTile = CreateTile("Wall", Tile.ColliderType.Grid,
+                (x, y) => (x + y) % 8 == 0 ? new Color32(72, 65, 84, 255) : new Color32(96, 88, 110, 255));
+            var rockTile = CreateTile("Rock", Tile.ColliderType.Grid,
+                (x, y) => x == 0 || y == 0 || x == Ppu - 1 || y == Ppu - 1 ? new Color32(48, 42, 40, 255)
+                    : y >= Ppu - 4 ? new Color32(140, 128, 112, 255) : new Color32(112, 100, 88, 255));
             var hero = ImportSheet(HeroSheetPath, "hero", HeroRows, HeroColumns);
             var enemySprites = ImportSheet(EnemySheetPath, "enemy", EnemyRows, EnemyColumns);
             var projectileSprite = SavePng("Projectile", 4, (x, y) => new Color32(255, 230, 90, 255));
@@ -60,17 +69,13 @@ namespace SubterraneanSpire.EditorTools
             var projectilePrefab = BuildProjectilePrefab("Projectile", projectileSprite);
             var enemyProjectilePrefab = BuildProjectilePrefab("EnemyProjectile", enemyProjectileSprite);
             var enemies = BuildEnemies(enemySprites, frictionless, enemyProjectilePrefab);
+            var rooms = BuildRoomPrefabs(floorTile, wallTile, rockTile);
 
             var center = new Vector3(RoomWidth / 2f, RoomHeight / 2f, 0f);
 
             BuildCamera(center);
-            BuildRoom(floorTile, wallTile);
-            BuildPlayer(center, hero, frictionless, projectilePrefab);
-
-            // Test setup: one of each normal enemy; WaveSpawner replaces this.
-            PlaceEnemy(enemies[0], new Vector2(3.5f, 8.5f));
-            PlaceEnemy(enemies[1], new Vector2(16.5f, 8.5f));
-            PlaceEnemy(enemies[2], new Vector2(16.5f, 2.5f));
+            var player = BuildPlayer(center, hero, frictionless, projectilePrefab);
+            BuildRun(rooms, enemies, player, BuildTrapdoor());
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -94,11 +99,34 @@ namespace SubterraneanSpire.EditorTools
             ppc.refResolutionY = RefHeight;
         }
 
-        static void BuildRoom(TileBase floorTile, TileBase wallTile)
+        // One prefab per layout in game/ArtSource/rooms.txt (format documented there).
+        static RoomLayout[] BuildRoomPrefabs(TileBase floorTile, TileBase wallTile, TileBase rockTile)
         {
-            var grid = new GameObject("Grid", typeof(Grid));
-            var floor = CreateTilemap(grid.transform, "Floor", -10);
-            var walls = CreateTilemap(grid.transform, "Walls", -5);
+            Directory.CreateDirectory(RoomDir);
+            var layouts = File.ReadAllText(RoomsSourcePath).Replace("\r", "").Split(new[] { "\n\n" }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(block => block.Split('\n').Where(line => line.Length > 0 && !line.StartsWith("# ")).ToArray())
+                .Where(rows => rows.Length > 0)
+                .ToArray();
+
+            var prefabs = new RoomLayout[layouts.Length];
+            for (var i = 0; i < layouts.Length; i++)
+                prefabs[i] = BuildRoomPrefab($"Room{i + 1:00}", layouts[i], floorTile, wallTile, rockTile);
+
+            // Drop prefabs left over from layouts that were removed from rooms.txt.
+            for (var i = layouts.Length + 1; AssetDatabase.DeleteAsset($"{RoomDir}/Room{i:00}.prefab"); i++) { }
+            return prefabs;
+        }
+
+        static RoomLayout BuildRoomPrefab(string name, string[] rows, TileBase floorTile, TileBase wallTile, TileBase rockTile)
+        {
+            if (rows.Length != RoomHeight || rows.Any(r => r.Length != RoomWidth) || string.Concat(rows).Count(c => c == 'T') != 1)
+                throw new FormatException($"{RoomsSourcePath} {name}: needs {RoomHeight} rows of {RoomWidth} chars and exactly one T");
+
+            var root = new GameObject(name, typeof(Grid), typeof(RoomLayout));
+            var floor = CreateTilemap(root.transform, "Floor", -10);
+            var walls = CreateTilemap(root.transform, "Walls", -5);
+            var trapdoorSpot = new GameObject("TrapdoorSpot").transform;
+            trapdoorSpot.SetParent(root.transform, false);
 
             var wallBody = walls.gameObject.AddComponent<Rigidbody2D>();
             wallBody.bodyType = RigidbodyType2D.Static;
@@ -107,15 +135,88 @@ namespace SubterraneanSpire.EditorTools
             composite.geometryType = CompositeCollider2D.GeometryType.Polygons;
             wallCollider.compositeOperation = Collider2D.CompositeOperation.Merge;
 
+            for (var row = 0; row < RoomHeight; row++)
             for (var x = 0; x < RoomWidth; x++)
-            for (var y = 0; y < RoomHeight; y++)
             {
-                var isWall = x == 0 || y == 0 || x == RoomWidth - 1 || y == RoomHeight - 1;
-                (isWall ? walls : floor).SetTile(new Vector3Int(x, y, 0), isWall ? wallTile : floorTile);
+                var cell = new Vector3Int(x, RoomHeight - 1 - row, 0);  // first text row is the top of the room
+                switch (rows[row][x])
+                {
+                    case '#': walls.SetTile(cell, wallTile); break;
+                    case 'o': floor.SetTile(cell, floorTile); walls.SetTile(cell, rockTile); break;
+                    case 'T': floor.SetTile(cell, floorTile); trapdoorSpot.localPosition = cell + new Vector3(0.5f, 0.5f); break;
+                    case '.': floor.SetTile(cell, floorTile); break;
+                    default: throw new FormatException($"{RoomsSourcePath} {name}: unknown tile '{rows[row][x]}'");
+                }
             }
+
+            var layout = new SerializedObject(root.GetComponent<RoomLayout>());
+            layout.FindProperty("floor").objectReferenceValue = floor;
+            layout.FindProperty("walls").objectReferenceValue = walls;
+            layout.FindProperty("trapdoor").objectReferenceValue = trapdoorSpot;
+            layout.ApplyModifiedPropertiesWithoutUndo();
+
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root, $"{RoomDir}/{name}.prefab");
+            Object.DestroyImmediate(root);
+            return prefab.GetComponent<RoomLayout>();
         }
 
-        static void BuildPlayer(Vector3 position, Sprite[][] hero, PhysicsMaterial2D material, Projectile projectilePrefab)
+        static Trapdoor BuildTrapdoor()
+        {
+            var edge = new Color32(40, 24, 14, 255);
+            var closed = SavePng("TrapdoorClosed", Ppu, (x, y) =>
+                x == 0 || y == 0 || x == Ppu - 1 || y == Ppu - 1 ? edge
+                : y % 4 == 0 ? new Color32(86, 54, 30, 255) : new Color32(128, 84, 46, 255));
+            var open = SavePng("TrapdoorOpen", Ppu, (x, y) =>
+                x == 0 || y == 0 || x == Ppu - 1 || y == Ppu - 1 ? edge : new Color32(6, 4, 8, 255));
+
+            var go = new GameObject("Trapdoor", typeof(SpriteRenderer), typeof(BoxCollider2D), typeof(Trapdoor));
+            var renderer = go.GetComponent<SpriteRenderer>();
+            renderer.sprite = closed;
+            renderer.sortingOrder = -8;  // on the floor, under everything that moves
+
+            var collider = go.GetComponent<BoxCollider2D>();
+            collider.isTrigger = true;
+            collider.size = new Vector2(0.6f, 0.6f);  // the player has to step in, not brush the edge
+            collider.enabled = false;
+
+            var trapdoor = new SerializedObject(go.GetComponent<Trapdoor>());
+            trapdoor.FindProperty("closedSprite").objectReferenceValue = closed;
+            trapdoor.FindProperty("openSprite").objectReferenceValue = open;
+            trapdoor.ApplyModifiedPropertiesWithoutUndo();
+            return go.GetComponent<Trapdoor>();
+        }
+
+        static void BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor)
+        {
+            var go = new GameObject("Run", typeof(WaveSpawner), typeof(RoomController));
+
+            var scaling = AssetDatabase.LoadAssetAtPath<FloorScaling>(FloorScalingPath);
+            if (scaling == null)  // created once, so Inspector tuning survives rebuilds
+            {
+                scaling = ScriptableObject.CreateInstance<FloorScaling>();
+                AssetDatabase.CreateAsset(scaling, FloorScalingPath);
+            }
+
+            var spawner = new SerializedObject(go.GetComponent<WaveSpawner>());
+            SetArray(spawner.FindProperty("enemies"), enemies);
+            spawner.FindProperty("scaling").objectReferenceValue = scaling;
+            spawner.ApplyModifiedPropertiesWithoutUndo();
+
+            var controller = new SerializedObject(go.GetComponent<RoomController>());
+            SetArray(controller.FindProperty("layouts"), rooms);
+            controller.FindProperty("spawner").objectReferenceValue = go.GetComponent<WaveSpawner>();
+            controller.FindProperty("trapdoor").objectReferenceValue = trapdoor;
+            controller.FindProperty("player").objectReferenceValue = player;
+            controller.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static void SetArray(SerializedProperty array, Object[] values)
+        {
+            array.arraySize = values.Length;
+            for (var i = 0; i < values.Length; i++) array.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
+        }
+
+        static HealthSystem BuildPlayer(Vector3 position, Sprite[][] hero, PhysicsMaterial2D material, Projectile projectilePrefab)
         {
             var go = new GameObject("Player",
                 typeof(SpriteRenderer), typeof(Rigidbody2D), typeof(CircleCollider2D), typeof(HealthSystem),
@@ -153,6 +254,7 @@ namespace SubterraneanSpire.EditorTools
             var shooting = new SerializedObject(go.GetComponent<PlayerShooting>());
             shooting.FindProperty("projectilePrefab").objectReferenceValue = projectilePrefab;
             shooting.ApplyModifiedPropertiesWithoutUndo();
+            return go.GetComponent<HealthSystem>();
         }
 
         // Normal kinds first (same order as EnemyRows), then their Elite variants.
@@ -164,14 +266,15 @@ namespace SubterraneanSpire.EditorTools
             var charger = BuildEnemyPrefab<Charger>("Charger", sprites[2], material, null);
 
             var elite = new Color(1f, 0.55f, 0.55f);
+            const float eliteWeight = 0.35f;  // with all six unlocked, about 1 in 4 spawns is Elite
             return new[]
             {
                 EnemyAsset("Chaser", chaser, 1, Color.white, 1f, d => { d.maxHealth = 3f; d.moveSpeed = 2.5f; }),
                 EnemyAsset("Shooter", shooter, 1, Color.white, 1f, d => { d.maxHealth = 2f; d.moveSpeed = 1.5f; }),
                 EnemyAsset("Charger", charger, 2, Color.white, 1f, d => { d.maxHealth = 5f; d.moveSpeed = 1.2f; }),
-                EnemyAsset("ChaserElite", chaser, 5, elite, 1.2f, d => { d.maxHealth = 6f; d.moveSpeed = 3.2f; }),
-                EnemyAsset("ShooterElite", shooter, 5, elite, 1.2f, d => { d.maxHealth = 4f; d.moveSpeed = 1.8f; d.attackSpeed = 1.6f; }),
-                EnemyAsset("ChargerElite", charger, 5, elite, 1.2f, d => { d.maxHealth = 10f; d.moveSpeed = 1.5f; d.attackSpeed = 1.5f; }),
+                EnemyAsset("ChaserElite", chaser, 5, elite, 1.2f, d => { d.maxHealth = 6f; d.moveSpeed = 3.2f; d.weight = eliteWeight; }),
+                EnemyAsset("ShooterElite", shooter, 5, elite, 1.2f, d => { d.maxHealth = 4f; d.moveSpeed = 1.8f; d.attackSpeed = 1.6f; d.weight = eliteWeight; }),
+                EnemyAsset("ChargerElite", charger, 5, elite, 1.2f, d => { d.maxHealth = 10f; d.moveSpeed = 1.5f; d.attackSpeed = 1.5f; d.weight = eliteWeight; }),
             };
         }
 
@@ -224,15 +327,6 @@ namespace SubterraneanSpire.EditorTools
             return data;
         }
 
-        static void PlaceEnemy(EnemyData data, Vector2 position)
-        {
-            var go = (GameObject)PrefabUtility.InstantiatePrefab(data.prefab.gameObject);
-            go.transform.position = position;
-            var enemy = new SerializedObject(go.GetComponent<Enemy>());
-            enemy.FindProperty("data").objectReferenceValue = data;
-            enemy.ApplyModifiedPropertiesWithoutUndo();
-        }
-
         static Projectile BuildProjectilePrefab(string name, Sprite sprite)
         {
             var go = new GameObject(name,
@@ -263,10 +357,10 @@ namespace SubterraneanSpire.EditorTools
             return go.GetComponent<Tilemap>();
         }
 
-        static Tile CreateTile(string name, Color32 baseColor, Color32 detailColor, Tile.ColliderType collider)
+        static Tile CreateTile(string name, Tile.ColliderType collider, Func<int, int, Color32> pixel)
         {
             var tile = ScriptableObject.CreateInstance<Tile>();
-            tile.sprite = SavePng(name, Ppu, (x, y) => (x + y) % 8 == 0 ? detailColor : baseColor);
+            tile.sprite = SavePng(name, Ppu, pixel);
             tile.colliderType = collider;
             AssetDatabase.CreateAsset(tile, $"{ArtDir}/{name}Tile.asset");
             return tile;
