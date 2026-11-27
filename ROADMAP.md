@@ -1,6 +1,6 @@
 # Roadmap — Subterranean Spire (MVP em 4 semanas)
 
-Status atual: **Semana 2 em andamento** (falta escolha de item).
+Status atual: **Semana 2 concluída**, próxima: **Semana 3**.
 Última atualização: 2026-11-27.
 
 Baseado na seção 5 da [GDD](Subterranean%20Spire%20-%20Game%20Design%20Document%20(GDD).pdf). Decisões tomadas depois da GDD estão em [AGENTS.md](AGENTS.md#scope-decisions).
@@ -25,14 +25,14 @@ Legenda: `[x]` pronto · `[ ]` pendente
 - [x] Teclas opostas: a última pressionada vence
 - [x] Herói (criança com estilingue) com animações idle + andar em 3 direções
 
-## Semana 2 — Salas, Inimigos & Itens
+## Semana 2 — Salas, Inimigos & Itens ✅
 
 - [x] `HealthSystem` com i-frames e piscar ao tomar dano
 - [x] Inimigos: Chaser, Ranged Shooter, Charger/Dasher (variantes Elite a partir do andar 5)
 - [x] `RoomController`: portas travadas até limpar a sala
 - [x] `WaveSpawner`: spawns procedurais por andar
 - [x] 12–15 layouts de sala feitos à mão (prefabs de Tilemap)
-- [ ] Escolha de item ao limpar a sala (ScriptableObject)
+- [x] Escolha de item ao limpar a sala (ScriptableObject)
 - [x] Descida de andar (1 sala por andar) com dificuldade crescente
 
 ## Semana 3 — Pontuação, Game Feel & UI

@@ -1,4 +1,5 @@
 using SubterraneanSpire.Combat;
+using SubterraneanSpire.Items;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -16,6 +17,9 @@ namespace SubterraneanSpire.Player
         [SerializeField] float projectileSpeed = 10f;  // tiles per second
         [SerializeField, Range(0f, 1f)] float inheritVelocity = 0.5f;
         [SerializeField] float spawnOffset = 0.5f;
+        [SerializeField] int extraProjectiles;         // raised by items
+        [SerializeField] float spreadAngle = 10f;      // degrees between shots of one volley
+        [SerializeField] int pierce;                   // raised by items
 
         readonly LastPressedAxis horizontal = new LastPressedAxis(Key.LeftArrow, Key.RightArrow);
         readonly LastPressedAxis vertical = new LastPressedAxis(Key.DownArrow, Key.UpArrow);
@@ -33,9 +37,24 @@ namespace SubterraneanSpire.Player
             if (dir == Vector2.zero || Time.time < nextShotTime) return;
 
             nextShotTime = Time.time + 1f / fireRate;
-            // ponytail: Instantiate/Destroy per shot; pool if the profiler shows GC spikes on WebGL.
-            var projectile = Instantiate(projectilePrefab, (Vector2)transform.position + dir * spawnOffset, Quaternion.identity);
-            projectile.Launch(dir * projectileSpeed + body.linearVelocity * inheritVelocity, range / projectileSpeed, damage, hostile: false);
+            for (var i = 0; i <= extraProjectiles; i++)
+            {
+                // Fan centred on the aim: 2 shots at ±spread/2, 3 at -spread/0/+spread, ...
+                var shotDir = (Vector2)(Quaternion.Euler(0f, 0f, (i - extraProjectiles / 2f) * spreadAngle) * dir);
+                // ponytail: Instantiate/Destroy per shot; pool if the profiler shows GC spikes on WebGL.
+                var projectile = Instantiate(projectilePrefab, (Vector2)transform.position + shotDir * spawnOffset, Quaternion.identity);
+                projectile.Launch(shotDir * projectileSpeed + body.linearVelocity * inheritVelocity, range / projectileSpeed, damage,
+                    hostile: false, pierce);
+            }
+        }
+
+        public void Apply(ItemData item)
+        {
+            damage += item.damage;
+            fireRate += item.fireRate;
+            range += item.range;
+            extraProjectiles += item.extraProjectiles;
+            pierce += item.pierce;
         }
 
         Vector2 AimDirection()

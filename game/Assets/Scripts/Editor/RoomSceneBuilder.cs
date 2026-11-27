@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using SubterraneanSpire.Combat;
 using SubterraneanSpire.Enemies;
+using SubterraneanSpire.Items;
 using SubterraneanSpire.Player;
 using SubterraneanSpire.Rooms;
 using UnityEditor;
@@ -11,6 +12,10 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Tilemaps;
 using UnityEngine.U2D;
+using TMPro;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace SubterraneanSpire.EditorTools
@@ -22,6 +27,7 @@ namespace SubterraneanSpire.EditorTools
         const string ArtDir = "Assets/Art/Placeholder";
         const string PrefabDir = "Assets/Prefabs";
         const string EnemyDataDir = "Assets/Data/Enemies";
+        const string ItemDataDir = "Assets/Data/Items";
         const string FloorScalingPath = "Assets/Data/FloorScaling.asset";
         const string RoomDir = "Assets/Prefabs/Rooms";
         const string RoomsSourcePath = "ArtSource/rooms.txt";  // relative to the Unity project folder
@@ -39,6 +45,11 @@ namespace SubterraneanSpire.EditorTools
         [MenuItem("Spire/Build Placeholder Room Scene")]
         public static void Build()
         {
+            if (TMP_Settings.instance == null || TMP_Settings.defaultFontAsset == null)
+            {
+                EditorUtility.DisplayDialog("Spire", "Import TextMeshPro first: Window > TextMeshPro > Import TMP Essential Resources.", "OK");
+                return;
+            }
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
             // Must come first: opening a scene unloads unreferenced assets, which would null out
@@ -48,6 +59,7 @@ namespace SubterraneanSpire.EditorTools
             Directory.CreateDirectory(ArtDir);
             Directory.CreateDirectory(PrefabDir);
             Directory.CreateDirectory(EnemyDataDir);
+            Directory.CreateDirectory(ItemDataDir);
             Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
 
             // Readability hierarchy: dark floor, clear walls, vivid player and projectiles.
@@ -75,7 +87,7 @@ namespace SubterraneanSpire.EditorTools
 
             BuildCamera(center);
             var player = BuildPlayer(center, hero, frictionless, projectilePrefab);
-            BuildRun(rooms, enemies, player, BuildTrapdoor());
+            BuildRun(rooms, enemies, player, BuildTrapdoor(), BuildItems());
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -186,9 +198,17 @@ namespace SubterraneanSpire.EditorTools
             return go.GetComponent<Trapdoor>();
         }
 
-        static void BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor)
+        static void BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor, ItemData[] items)
         {
-            var go = new GameObject("Run", typeof(WaveSpawner), typeof(RoomController));
+            var go = new GameObject("Run", typeof(WaveSpawner), typeof(RoomController), typeof(RunItemManager));
+
+            var itemManager = new SerializedObject(go.GetComponent<RunItemManager>());
+            SetArray(itemManager.FindProperty("items"), items);
+            itemManager.FindProperty("shooting").objectReferenceValue = player.GetComponent<PlayerShooting>();
+            itemManager.FindProperty("movement").objectReferenceValue = player.GetComponent<PlayerMovement>();
+            itemManager.FindProperty("health").objectReferenceValue = player;
+            BuildItemChoiceUI(itemManager);
+            itemManager.ApplyModifiedPropertiesWithoutUndo();
 
             var scaling = AssetDatabase.LoadAssetAtPath<FloorScaling>(FloorScalingPath);
             if (scaling == null)  // created once, so Inspector tuning survives rebuilds
@@ -207,7 +227,105 @@ namespace SubterraneanSpire.EditorTools
             controller.FindProperty("spawner").objectReferenceValue = go.GetComponent<WaveSpawner>();
             controller.FindProperty("trapdoor").objectReferenceValue = trapdoor;
             controller.FindProperty("player").objectReferenceValue = player;
+            controller.FindProperty("items").objectReferenceValue = go.GetComponent<RunItemManager>();
             controller.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // GDD item list. Like EnemyData, values are only written when the asset is new.
+        static ItemData[] BuildItems() => new[]
+        {
+            ItemAsset("DoubleShot", "Double Shot", "+1 projectile per shot. Stacks.", i => i.extraProjectiles = 1),
+            ItemAsset("SharpStone", "Sharp Stone", "+0.5 damage.", i => i.damage = 0.5f),
+            ItemAsset("NewRubberBand", "New Rubber Band", "+0.75 shots per second.", i => i.fireRate = 0.75f),
+            ItemAsset("Marble", "Piercing Marble", "Shots pass through 1 more enemy.", i => i.pierce = 1),
+            ItemAsset("Sneakers", "Sneakers", "+0.75 move speed.", i => i.moveSpeed = 0.75f),
+            ItemAsset("LongSight", "Long Sight", "+2 range.", i => i.range = 2f),
+            ItemAsset("Snack", "Snack", "Heal 1 heart.", i => i.heal = 1f),
+            ItemAsset("PotLid", "Pot Lid", "+1 shield heart.", i => i.shield = 1f),
+            ItemAsset("ExtraHeart", "Extra Heart", "+1 max heart.", i => i.maxHealth = 1f),
+        };
+
+        static ItemData ItemAsset(string fileName, string displayName, string description, Action<ItemData> effect)
+        {
+            var path = $"{ItemDataDir}/{fileName}.asset";
+            var item = AssetDatabase.LoadAssetAtPath<ItemData>(path);
+            if (item != null) return item;
+
+            item = ScriptableObject.CreateInstance<ItemData>();
+            item.displayName = displayName;
+            item.description = description;
+            effect(item);
+            AssetDatabase.CreateAsset(item, path);
+            return item;
+        }
+
+        // Pause overlay with one card per choice; fills RunItemManager's UI fields.
+        static void BuildItemChoiceUI(SerializedObject manager)
+        {
+            new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+
+            var canvasGo = new GameObject("UI", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(640, 360);  // 2x the game's pixel resolution
+            scaler.matchWidthOrHeight = 0.5f;
+
+            var panel = UiObject("ItemChoice", canvasGo.transform, typeof(Image));
+            Stretch(panel, Vector2.zero, Vector2.one);
+            panel.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.75f);
+            Label(panel, "Title", "Choose an item", 28, Color.white, new Vector2(0f, 0.78f), new Vector2(1f, 0.92f));
+
+            const int count = 3;
+            var choices = new Object[count];
+            var names = new Object[count];
+            var descriptions = new Object[count];
+            for (var i = 0; i < count; i++)
+            {
+                var card = UiObject($"Choice{i + 1}", panel, typeof(Image), typeof(Button));
+                card.anchorMin = card.anchorMax = new Vector2(0.5f, 0.45f);
+                card.sizeDelta = new Vector2(180f, 170f);
+                card.anchoredPosition = new Vector2((i - (count - 1) / 2f) * 200f, 0f);
+                card.GetComponent<Image>().color = new Color32(46, 41, 60, 255);
+                card.GetComponent<Button>().targetGraphic = card.GetComponent<Image>();  // hover/press tint
+
+                names[i] = Label(card, "Name", "Item", 20, new Color32(255, 230, 90, 255), new Vector2(0.05f, 0.66f), new Vector2(0.95f, 0.95f));
+                descriptions[i] = Label(card, "Description", "Description", 15, Color.white, new Vector2(0.08f, 0.2f), new Vector2(0.92f, 0.66f));
+                Label(card, "Key", $"[{i + 1}]", 14, new Color32(150, 140, 170, 255), new Vector2(0f, 0.03f), new Vector2(1f, 0.18f));
+                choices[i] = card.GetComponent<Button>();
+            }
+
+            manager.FindProperty("panel").objectReferenceValue = panel.gameObject;
+            SetArray(manager.FindProperty("choices"), choices);
+            SetArray(manager.FindProperty("names"), names);
+            SetArray(manager.FindProperty("descriptions"), descriptions);
+            panel.gameObject.SetActive(false);
+        }
+
+        static RectTransform UiObject(string name, Transform parent, params Type[] components)
+        {
+            var go = new GameObject(name, components.Prepend(typeof(RectTransform)).ToArray());
+            go.transform.SetParent(parent, false);
+            return (RectTransform)go.transform;
+        }
+
+        static void Stretch(RectTransform rect, Vector2 anchorMin, Vector2 anchorMax)
+        {
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+        }
+
+        static TextMeshProUGUI Label(RectTransform parent, string name, string text, float size, Color color, Vector2 anchorMin, Vector2 anchorMax)
+        {
+            var rect = UiObject(name, parent, typeof(TextMeshProUGUI));
+            Stretch(rect, anchorMin, anchorMax);
+            var label = rect.GetComponent<TextMeshProUGUI>();
+            label.text = text;
+            label.fontSize = size;
+            label.color = color;
+            label.alignment = TextAlignmentOptions.Center;
+            return label;
         }
 
         static void SetArray(SerializedProperty array, Object[] values)

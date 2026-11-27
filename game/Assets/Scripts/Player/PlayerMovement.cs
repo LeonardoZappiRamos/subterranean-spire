@@ -1,3 +1,4 @@
+using SubterraneanSpire.Items;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -19,6 +20,8 @@ namespace SubterraneanSpire.Player
         void Awake() => body = GetComponent<Rigidbody2D>();
 
         void Update() => input = new Vector2(horizontal.Read(), vertical.Read()).normalized; // diagonals aren't faster
+
+        public void Apply(ItemData item) => maxSpeed += item.moveSpeed;
 
         void FixedUpdate()
         {

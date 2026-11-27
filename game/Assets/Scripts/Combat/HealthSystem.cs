@@ -63,6 +63,14 @@ namespace SubterraneanSpire.Combat
             return true;
         }
 
+        // Raises max health and fills the added amount (item pickup).
+        public void AddMax(float amount)
+        {
+            maxHealth += amount;
+            Current += amount;
+            Changed?.Invoke();
+        }
+
         public void Heal(float amount)
         {
             Current = Mathf.Min(maxHealth, Current + amount);

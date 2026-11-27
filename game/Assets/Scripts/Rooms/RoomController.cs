@@ -1,5 +1,6 @@
 using System;
 using SubterraneanSpire.Combat;
+using SubterraneanSpire.Items;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Random = UnityEngine.Random;
@@ -7,13 +8,15 @@ using Random = UnityEngine.Random;
 namespace SubterraneanSpire.Rooms
 {
     // Runs the floor loop (MVP: 1 room per floor): load a random layout, drop the player on the
-    // trapdoor, spawn the wave, open the trapdoor once every enemy is dead, descend on entry.
+    // trapdoor, spawn the wave; once every enemy is dead offer an item, then open the trapdoor;
+    // descend on entry.
     public class RoomController : MonoBehaviour
     {
         [SerializeField] RoomLayout[] layouts;
         [SerializeField] WaveSpawner spawner;
         [SerializeField] Trapdoor trapdoor;
         [SerializeField] HealthSystem player;
+        [SerializeField] RunItemManager items;
         [SerializeField] float restartDelay = 1.5f;  // seconds; Game Over screen replaces this in week 3
 
         public int Floor { get; private set; }
@@ -63,7 +66,7 @@ namespace SubterraneanSpire.Rooms
         void Clear()
         {
             RoomCleared?.Invoke();
-            trapdoor.SetOpen(true);
+            items.Offer(() => trapdoor.SetOpen(true));
         }
 
         void Restart() => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
