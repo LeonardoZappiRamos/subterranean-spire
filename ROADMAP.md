@@ -1,7 +1,7 @@
 # Roadmap — Subterranean Spire (MVP em 4 semanas)
 
-Status atual: **Semana 2 concluída**, próxima: **Semana 3**.
-Última atualização: 2026-11-27.
+Status atual: **Semana 3 em andamento** (pontuação, combo e HUD prontos; próximo: telas).
+Última atualização: 2026-11-28.
 
 Baseado na seção 5 da [GDD](Subterranean%20Spire%20-%20Game%20Design%20Document%20(GDD).pdf). Decisões tomadas depois da GDD estão em [AGENTS.md](AGENTS.md#scope-decisions).
 
@@ -37,9 +37,9 @@ Legenda: `[x]` pronto · `[ ]` pendente
 
 ## Semana 3 — Pontuação, Game Feel & UI
 
-- [ ] `ScoreSystem`: pontos por abate e por sala, bônus de sala sem dano
-- [ ] Combo: 1.0x → 5.0x (+0.2 por abate, +0.5 sala sem dano, −0.2 a cada 4s, zera ao ser atingido)
-- [ ] HUD: pontuação, combo, andar, corações de vida e de escudo
+- [x] `ScoreSystem`: pontos por abate e por sala, bônus de sala sem dano
+- [x] Combo: 1.0x → 5.0x (+0.2 por abate, +0.5 sala sem dano, −0.2 a cada 4s, zera ao ser atingido)
+- [x] HUD: pontuação, combo, andar, corações de vida e de escudo
 - [ ] Telas: Menu, Game Over (resumo da run)
 - [ ] Game feel: partículas, screen shake, flash de acerto
 - [ ] SFX e trilha em loop

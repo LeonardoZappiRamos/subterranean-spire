@@ -16,5 +16,6 @@ namespace SubterraneanSpire.Enemies
         public float weight = 1f;          // relative spawn chance among the kinds allowed on a floor
         public Color tint = Color.white;
         public float scale = 1f;
+        public int points = 100;           // per kill, before the combo multiplier
     }
 }

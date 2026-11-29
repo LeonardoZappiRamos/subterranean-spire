@@ -21,6 +21,7 @@ namespace SubterraneanSpire.Rooms
 
         public int Floor { get; private set; }
 
+        public event Action<int> FloorStarted;  // after the wave spawned, before an empty room clears
         public event Action RoomCleared;
 
         RoomLayout room;
@@ -55,6 +56,7 @@ namespace SubterraneanSpire.Rooms
             alive = enemies.Count;
             foreach (var enemy in enemies) enemy.Died += OnEnemyDied;
 
+            FloorStarted?.Invoke(Floor);
             if (alive == 0) Clear();
         }
 

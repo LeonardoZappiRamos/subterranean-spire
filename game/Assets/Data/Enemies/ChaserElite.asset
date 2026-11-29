@@ -21,3 +21,4 @@ MonoBehaviour:
   weight: 0.35
   tint: {r: 1, g: 0.55, b: 0.55, a: 1}
   scale: 1.2
+  points: 200

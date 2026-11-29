@@ -7,6 +7,7 @@ using SubterraneanSpire.Enemies;
 using SubterraneanSpire.Items;
 using SubterraneanSpire.Player;
 using SubterraneanSpire.Rooms;
+using SubterraneanSpire.Score;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -200,14 +201,27 @@ namespace SubterraneanSpire.EditorTools
 
         static void BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor, ItemData[] items)
         {
-            var go = new GameObject("Run", typeof(WaveSpawner), typeof(RoomController), typeof(RunItemManager));
+            var go = new GameObject("Run", typeof(WaveSpawner), typeof(RoomController), typeof(RunItemManager),
+                typeof(ScoreSystem), typeof(Hud));
+            var canvas = BuildCanvas();
+
+            var score = new SerializedObject(go.GetComponent<ScoreSystem>());
+            score.FindProperty("rooms").objectReferenceValue = go.GetComponent<RoomController>();
+            score.FindProperty("player").objectReferenceValue = player;
+            score.ApplyModifiedPropertiesWithoutUndo();
+
+            var hud = new SerializedObject(go.GetComponent<Hud>());
+            hud.FindProperty("score").objectReferenceValue = go.GetComponent<ScoreSystem>();
+            hud.FindProperty("player").objectReferenceValue = player;
+            BuildHudUI(hud, canvas);  // before the item overlay, so the overlay draws on top
+            hud.ApplyModifiedPropertiesWithoutUndo();
 
             var itemManager = new SerializedObject(go.GetComponent<RunItemManager>());
             SetArray(itemManager.FindProperty("items"), items);
             itemManager.FindProperty("shooting").objectReferenceValue = player.GetComponent<PlayerShooting>();
             itemManager.FindProperty("movement").objectReferenceValue = player.GetComponent<PlayerMovement>();
             itemManager.FindProperty("health").objectReferenceValue = player;
-            BuildItemChoiceUI(itemManager);
+            BuildItemChoiceUI(itemManager, canvas);
             itemManager.ApplyModifiedPropertiesWithoutUndo();
 
             var scaling = AssetDatabase.LoadAssetAtPath<FloorScaling>(FloorScalingPath);
@@ -259,8 +273,7 @@ namespace SubterraneanSpire.EditorTools
             return item;
         }
 
-        // Pause overlay with one card per choice; fills RunItemManager's UI fields.
-        static void BuildItemChoiceUI(SerializedObject manager)
+        static Transform BuildCanvas()
         {
             new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
 
@@ -270,8 +283,62 @@ namespace SubterraneanSpire.EditorTools
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(640, 360);  // 2x the game's pixel resolution
             scaler.matchWidthOrHeight = 0.5f;
+            return canvasGo.transform;
+        }
 
-            var panel = UiObject("ItemChoice", canvasGo.transform, typeof(Image));
+        // A strip over the room's top wall row: hearts left, floor centre, score + combo right.
+        static void BuildHudUI(SerializedObject hud, Transform canvas)
+        {
+            var strip = UiObject("Hud", canvas);
+            strip.anchorMin = new Vector2(0f, 1f);
+            strip.anchorMax = Vector2.one;
+            strip.pivot = new Vector2(0.5f, 1f);
+            strip.sizeDelta = new Vector2(-48f, 32f);            // inset from the screen edges
+            strip.anchoredPosition = new Vector2(0f, -4f);       // the room starts 2 game pixels below the top
+
+            var hearts = UiObject("Hearts", strip, typeof(HorizontalLayoutGroup));
+            Stretch(hearts, Vector2.zero, new Vector2(0.4f, 1f));
+            var row = hearts.GetComponent<HorizontalLayoutGroup>();
+            row.childAlignment = TextAnchor.MiddleLeft;
+            row.spacing = 2f;
+            row.childControlWidth = row.childControlHeight = false;
+            row.childForceExpandWidth = row.childForceExpandHeight = false;
+
+            var floor = Label(strip, "Floor", "FLOOR 1", 16, Color.white, new Vector2(0.4f, 0f), new Vector2(0.6f, 1f));
+            var score = Label(strip, "Score", "0", 16, Color.white, new Vector2(0.6f, 0f), new Vector2(0.88f, 1f));
+            score.alignment = TextAlignmentOptions.Right;
+            var combo = Label(strip, "Combo", "x1.0", 16, new Color32(255, 230, 90, 255), new Vector2(0.88f, 0f), Vector2.one);
+            combo.alignment = TextAlignmentOptions.Right;
+
+            hud.FindProperty("scoreLabel").objectReferenceValue = score;
+            hud.FindProperty("comboLabel").objectReferenceValue = combo;
+            hud.FindProperty("floorLabel").objectReferenceValue = floor;
+            hud.FindProperty("hearts").objectReferenceValue = hearts;
+            hud.FindProperty("heart").objectReferenceValue = BuildHeartSprite();
+        }
+
+        // 8x8 white heart, tinted by the HUD.
+        static Sprite BuildHeartSprite()
+        {
+            string[] mask =
+            {
+                ".##..##.",
+                "########",
+                "########",
+                "########",
+                ".######.",
+                "..####..",
+                "...##...",
+                "........",
+            };
+            return SavePng("Heart", mask.Length, (x, y) =>
+                mask[mask.Length - 1 - y][x] == '#' ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0));
+        }
+
+        // Pause overlay with one card per choice; fills RunItemManager's UI fields.
+        static void BuildItemChoiceUI(SerializedObject manager, Transform canvas)
+        {
+            var panel = UiObject("ItemChoice", canvas, typeof(Image));
             Stretch(panel, Vector2.zero, Vector2.one);
             panel.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.75f);
             Label(panel, "Title", "Choose an item", 28, Color.white, new Vector2(0f, 0.78f), new Vector2(1f, 0.92f));
@@ -390,9 +457,9 @@ namespace SubterraneanSpire.EditorTools
                 EnemyAsset("Chaser", chaser, 1, Color.white, 1f, d => { d.maxHealth = 3f; d.moveSpeed = 2.5f; }),
                 EnemyAsset("Shooter", shooter, 1, Color.white, 1f, d => { d.maxHealth = 2f; d.moveSpeed = 1.5f; }),
                 EnemyAsset("Charger", charger, 2, Color.white, 1f, d => { d.maxHealth = 5f; d.moveSpeed = 1.2f; }),
-                EnemyAsset("ChaserElite", chaser, 5, elite, 1.2f, d => { d.maxHealth = 6f; d.moveSpeed = 3.2f; d.weight = eliteWeight; }),
-                EnemyAsset("ShooterElite", shooter, 5, elite, 1.2f, d => { d.maxHealth = 4f; d.moveSpeed = 1.8f; d.attackSpeed = 1.6f; d.weight = eliteWeight; }),
-                EnemyAsset("ChargerElite", charger, 5, elite, 1.2f, d => { d.maxHealth = 10f; d.moveSpeed = 1.5f; d.attackSpeed = 1.5f; d.weight = eliteWeight; }),
+                EnemyAsset("ChaserElite", chaser, 5, elite, 1.2f, d => { d.maxHealth = 6f; d.moveSpeed = 3.2f; d.weight = eliteWeight; d.points = 200; }),
+                EnemyAsset("ShooterElite", shooter, 5, elite, 1.2f, d => { d.maxHealth = 4f; d.moveSpeed = 1.8f; d.attackSpeed = 1.6f; d.weight = eliteWeight; d.points = 200; }),
+                EnemyAsset("ChargerElite", charger, 5, elite, 1.2f, d => { d.maxHealth = 10f; d.moveSpeed = 1.5f; d.attackSpeed = 1.5f; d.weight = eliteWeight; d.points = 200; }),
             };
         }
 
