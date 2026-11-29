@@ -53,6 +53,6 @@ Free web services sleep after 15 minutes idle (the first request takes ~30 s; th
 
 ## Publishing (itch.io)
 
-1. Unity: **File → Build Profiles** → Web → **Build** into `game/Builds/Web/`; Windows → **Build** into `game/Builds/Windows/`. For Web, set *Player Settings → Publishing Settings → Decompression Fallback* on (itch.io does not send the Brotli/gzip headers Unity expects).
-2. itch.io → **Create new project** → Kind: **HTML**. Upload `game/Builds/Web/` zipped and tick *This file will be played in the browser* (viewport 1280x720). Upload `game/Builds/Windows/` zipped as a downloadable.
+1. Unity: **File → Build Profiles** → Web → **Build** into `game/Build/Web/`; Windows → **Build** into `game/Build/Windows/`. For Web, set *Player Settings → Publishing Settings → Decompression Fallback* on (itch.io does not send the Brotli/gzip headers Unity expects).
+2. itch.io → **Create new project** → Kind: **HTML**. Upload `game/Build/Web/` zipped and tick *This file will be played in the browser* (viewport 1280x720). Upload `game/Build/Windows/` zipped as a downloadable.
 3. The API already allows the itch.io player origin (`https://html-classic.itch.zone`) in `Cors:Origins`.

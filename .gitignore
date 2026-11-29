@@ -4,6 +4,8 @@ game/[Tt]emp/
 game/[Oo]bj/
 game/[Bb]uild/
 game/[Bb]uilds/
+# Burst output from Web builds (lib_burst_generated.*)
+game/Data/
 game/[Ll]ogs/
 game/[Uu]ser[Ss]ettings/
 game/[Mm]emoryCaptures/

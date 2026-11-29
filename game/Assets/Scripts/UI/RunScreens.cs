@@ -151,6 +151,7 @@ namespace SubterraneanSpire.UI
             {
                 gameOver.SetActive(false);
                 podiumFromMenu = false;
+                retryButton.gameObject.SetActive(true);  // hidden if the board was opened from the menu earlier
                 podium.Show(entry.runId, result.rank);
             }));
         }
