@@ -28,6 +28,7 @@ Unity code can only be compiled by opening `game/` in the Unity Editor.
 - **Input**: Input System package (`Keyboard.current`, `InputAction`), never legacy `UnityEngine.Input`.
 - **UI**: uGUI (Canvas + TextMeshPro) for HUD and menus, not UI Toolkit.
 - **Art pipeline**: placeholder sprites are text grids in `game/ArtSource/*.py` (run with `python`, writes PNGs into `Assets/Art/`). `Spire → Build Placeholder Room Scene` (`Assets/Scripts/Editor/RoomSceneBuilder.cs`) slices/imports them and rebuilds `Assets/Scenes/Room.unity`. Sprite animation is code-driven (`HeroAnimator`), not Animator.
+- **Audio pipeline**: placeholder SFX + music loop are synthesized by `game/ArtSource/sfx.py` (stdlib only, writes WAVs into `Assets/Audio/`); the room builder wires them. Run it before the builder.
 - Gameplay data (items, enemies, floor scaling) goes in ScriptableObjects; systems talk through C# events (ScoreSystem, HealthSystem -> HUD/audio/game feel).
 - Keep it small: no abstractions with one implementation besides `ILeaderboardService`, no new dependencies for what a few lines do.
 

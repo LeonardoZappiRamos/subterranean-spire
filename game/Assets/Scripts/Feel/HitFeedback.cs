@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace SubterraneanSpire.Feel
 {
-    // Game feel for anything with a HealthSystem: white flash + sparks + optional shake on a hit,
-    // a coloured burst + shake on death.
+    // Game feel for anything with a HealthSystem: white flash + sparks + sound + optional shake on a hit,
+    // a coloured burst + sound + shake on death.
     [RequireComponent(typeof(HealthSystem), typeof(SpriteRenderer))]
     public class HitFeedback : MonoBehaviour
     {
@@ -17,10 +17,13 @@ namespace SubterraneanSpire.Feel
         [SerializeField] float hitShake;              // tiles, 0 = none
         [SerializeField] float deathShake = 0.12f;
         [SerializeField] float shakeSeconds = 0.2f;
+        [SerializeField] AudioClip hitSound;
+        [SerializeField] AudioClip deathSound;
 
         SpriteRenderer spriteRenderer;
         Material normalMaterial;
         CameraShake shake;
+        GameAudio gameAudio;
 
         void Awake()
         {
@@ -34,12 +37,15 @@ namespace SubterraneanSpire.Feel
         void Start()
         {
             var cam = Camera.main;
-            if (cam != null) shake = cam.GetComponent<CameraShake>();
+            if (cam == null) return;
+            shake = cam.GetComponent<CameraShake>();
+            gameAudio = cam.GetComponent<GameAudio>();
         }
 
         void OnHit()
         {
             Spawn(hitParticles, Color.white);
+            if (gameAudio != null) gameAudio.Play(hitSound);
             if (hitShake > 0f && shake != null) shake.Shake(hitShake, shakeSeconds);
             StopAllCoroutines();
             StartCoroutine(Flash());
@@ -48,6 +54,7 @@ namespace SubterraneanSpire.Feel
         void OnDeath()
         {
             Spawn(deathParticles, deathColor);
+            if (gameAudio != null) gameAudio.Play(deathSound);
             if (shake != null) shake.Shake(deathShake, shakeSeconds);
         }
 

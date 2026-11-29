@@ -1,3 +1,4 @@
+using System;
 using SubterraneanSpire.Combat;
 using SubterraneanSpire.Items;
 using UnityEngine;
@@ -29,6 +30,8 @@ namespace SubterraneanSpire.Player
         // Cardinal direction the arrows are held toward this frame, zero when none.
         public Vector2 Aim { get; private set; }
 
+        public event Action Fired;  // once per volley
+
         void Awake() => body = GetComponent<Rigidbody2D>();
 
         void Update()
@@ -37,6 +40,7 @@ namespace SubterraneanSpire.Player
             if (dir == Vector2.zero || Time.time < nextShotTime) return;
 
             nextShotTime = Time.time + 1f / fireRate;
+            Fired?.Invoke();
             for (var i = 0; i <= extraProjectiles; i++)
             {
                 // Fan centred on the aim: 2 shots at ±spread/2, 3 at -spread/0/+spread, ...

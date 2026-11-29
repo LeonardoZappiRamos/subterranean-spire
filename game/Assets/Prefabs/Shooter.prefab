@@ -220,3 +220,5 @@ MonoBehaviour:
   hitShake: 0
   deathShake: 0.12
   shakeSeconds: 0.2
+  hitSound: {fileID: 8300000, guid: e36dad02cfe7b3e46b04855935bd3555, type: 3}
+  deathSound: {fileID: 8300000, guid: 238218e946738f240ab909189c077fcb, type: 3}

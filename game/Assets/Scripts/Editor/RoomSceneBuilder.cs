@@ -28,6 +28,7 @@ namespace SubterraneanSpire.EditorTools
     public static class RoomSceneBuilder
     {
         const string ArtDir = "Assets/Art/Placeholder";
+        const string AudioDir = "Assets/Audio";
         const string PrefabDir = "Assets/Prefabs";
         const string EnemyDataDir = "Assets/Data/Enemies";
         const string ItemDataDir = "Assets/Data/Items";
@@ -89,10 +90,13 @@ namespace SubterraneanSpire.EditorTools
 
             var center = new Vector3(RoomWidth / 2f, RoomHeight / 2f, 0f);
 
-            BuildCamera(center);
+            var camera = BuildCamera(center);
             var player = BuildPlayer(center, hero, frictionless, projectilePrefab);
-            feedback(player.gameObject, new Color32(230, 40, 60, 255), 0.25f, 0.4f);  // getting hit should be felt
-            BuildRun(rooms, enemies, player, BuildTrapdoor(), BuildItems());
+            feedback(player.gameObject, new Color32(230, 40, 60, 255), 0.25f, 0.4f,  // getting hit should be felt
+                Clip("player_hurt"), Clip("player_die"));
+            var trapdoor = BuildTrapdoor();
+            var run = BuildRun(rooms, enemies, player, trapdoor, BuildItems());
+            BuildAudio(camera, player, run, trapdoor);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -100,9 +104,10 @@ namespace SubterraneanSpire.EditorTools
             Debug.Log($"Placeholder room built: {ScenePath}");
         }
 
-        static void BuildCamera(Vector3 center)
+        static GameObject BuildCamera(Vector3 center)
         {
-            var go = new GameObject("Main Camera", typeof(Camera), typeof(PixelPerfectCamera), typeof(CameraShake)) { tag = "MainCamera" };
+            var go = new GameObject("Main Camera", typeof(Camera), typeof(PixelPerfectCamera), typeof(CameraShake),
+                typeof(AudioListener)) { tag = "MainCamera" };
             go.transform.position = center + Vector3.back * 10f;
 
             var cam = go.GetComponent<Camera>();
@@ -114,6 +119,41 @@ namespace SubterraneanSpire.EditorTools
             ppc.assetsPPU = Ppu;
             ppc.refResolutionX = RefWidth;
             ppc.refResolutionY = RefHeight;
+            return go;
+        }
+
+        // Music + run SFX on the camera (WAVs from game/ArtSource/sfx.py).
+        static void BuildAudio(GameObject camera, HealthSystem player, GameObject run, Trapdoor trapdoor)
+        {
+            var sfx = camera.AddComponent<AudioSource>();
+            sfx.playOnAwake = false;
+
+            var music = camera.AddComponent<AudioSource>();
+            music.clip = Clip("music");
+            music.loop = true;
+            music.volume = 0.5f;  // under the SFX
+
+            var audio = new SerializedObject(camera.AddComponent<GameAudio>());
+            audio.FindProperty("sfx").objectReferenceValue = sfx;
+            audio.FindProperty("music").objectReferenceValue = music;
+            audio.FindProperty("shooting").objectReferenceValue = player.GetComponent<PlayerShooting>();
+            audio.FindProperty("rooms").objectReferenceValue = run.GetComponent<RoomController>();
+            audio.FindProperty("items").objectReferenceValue = run.GetComponent<RunItemManager>();
+            audio.FindProperty("trapdoor").objectReferenceValue = trapdoor;
+            audio.FindProperty("shoot").objectReferenceValue = Clip("shoot");
+            audio.FindProperty("roomClear").objectReferenceValue = Clip("room_clear");
+            audio.FindProperty("itemPick").objectReferenceValue = Clip("item_pick");
+            audio.FindProperty("descend").objectReferenceValue = Clip("descend");
+            audio.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        static AudioClip Clip(string name)
+        {
+            var path = $"{AudioDir}/{name}.wav";
+            AssetDatabase.ImportAsset(path);  // the WAV is written outside Unity
+            var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+            if (clip == null) throw new FileNotFoundException($"{path} missing: run python game/ArtSource/sfx.py");
+            return clip;
         }
 
         // One prefab per layout in game/ArtSource/rooms.txt (format documented there).
@@ -203,7 +243,7 @@ namespace SubterraneanSpire.EditorTools
             return go.GetComponent<Trapdoor>();
         }
 
-        static void BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor, ItemData[] items)
+        static GameObject BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor, ItemData[] items)
         {
             var go = new GameObject("Run", typeof(WaveSpawner), typeof(RoomController), typeof(RunItemManager),
                 typeof(ScoreSystem), typeof(Hud), typeof(RunScreens));
@@ -253,6 +293,7 @@ namespace SubterraneanSpire.EditorTools
             controller.FindProperty("player").objectReferenceValue = player;
             controller.FindProperty("items").objectReferenceValue = go.GetComponent<RunItemManager>();
             controller.ApplyModifiedPropertiesWithoutUndo();
+            return go;
         }
 
         // GDD item list. Like EnemyData, values are only written when the asset is new.
@@ -502,13 +543,15 @@ namespace SubterraneanSpire.EditorTools
         static EnemyData[] BuildEnemies(Sprite[][] sprites, PhysicsMaterial2D material, Projectile enemyProjectile, Feedback feedback)
         {
             // Death bursts in each kind's body colour (see ArtSource/enemy_sprites.py).
+            var hit = Clip("enemy_hit");
+            var die = Clip("enemy_die");
             var chaser = BuildEnemyPrefab<Chaser>("Chaser", sprites[0], material, null,
-                go => feedback(go, new Color32(96, 220, 72, 255), 0f, 0.12f));
+                go => feedback(go, new Color32(96, 220, 72, 255), 0f, 0.12f, hit, die));
             var shooter = BuildEnemyPrefab<Shooter>("Shooter", sprites[1], material,
                 s => s.FindProperty("projectilePrefab").objectReferenceValue = enemyProjectile,
-                go => feedback(go, new Color32(196, 72, 230, 255), 0f, 0.12f));
+                go => feedback(go, new Color32(196, 72, 230, 255), 0f, 0.12f, hit, die));
             var charger = BuildEnemyPrefab<Charger>("Charger", sprites[2], material, null,
-                go => feedback(go, new Color32(255, 150, 40, 255), 0f, 0.12f));
+                go => feedback(go, new Color32(255, 150, 40, 255), 0f, 0.12f, hit, die));
 
             var elite = new Color(1f, 0.55f, 0.55f);
             const float eliteWeight = 0.35f;  // with all six unlocked, about 1 in 4 spawns is Elite
@@ -573,8 +616,8 @@ namespace SubterraneanSpire.EditorTools
             return data;
         }
 
-        // Adds HitFeedback to a GameObject: death colour, hit shake, death shake (tiles).
-        delegate void Feedback(GameObject go, Color deathColor, float hitShake, float deathShake);
+        // Adds HitFeedback to a GameObject: death colour, hit/death shake (tiles), hit/death sounds.
+        delegate void Feedback(GameObject go, Color deathColor, float hitShake, float deathShake, AudioClip hitSound, AudioClip deathSound);
 
         // Shared flash material and particle prefabs, then a function that wires them onto an object.
         static Feedback FeedbackBuilder()
@@ -588,7 +631,7 @@ namespace SubterraneanSpire.EditorTools
             var sparks = BuildParticlePrefab("HitSparks", particleMaterial, count: 5, speed: 3f, lifetime: 0.2f, pixels: 1);
             var burst = BuildParticlePrefab("DeathBurst", particleMaterial, count: 16, speed: 4f, lifetime: 0.45f, pixels: 2);
 
-            return (go, deathColor, hitShake, deathShake) =>
+            return (go, deathColor, hitShake, deathShake, hitSound, deathSound) =>
             {
                 var feel = new SerializedObject(go.AddComponent<HitFeedback>());
                 feel.FindProperty("flashMaterial").objectReferenceValue = flash;
@@ -597,6 +640,8 @@ namespace SubterraneanSpire.EditorTools
                 feel.FindProperty("deathColor").colorValue = deathColor;
                 feel.FindProperty("hitShake").floatValue = hitShake;
                 feel.FindProperty("deathShake").floatValue = deathShake;
+                feel.FindProperty("hitSound").objectReferenceValue = hitSound;
+                feel.FindProperty("deathSound").objectReferenceValue = deathSound;
                 feel.ApplyModifiedPropertiesWithoutUndo();
             };
         }

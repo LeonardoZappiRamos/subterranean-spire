@@ -25,6 +25,8 @@ namespace SubterraneanSpire.Items
         [SerializeField] TMP_Text[] names;
         [SerializeField] TMP_Text[] descriptions;
 
+        public event Action Picked;
+
         List<ItemData> offered = new List<ItemData>();
         Action onChosen;
 
@@ -75,6 +77,7 @@ namespace SubterraneanSpire.Items
 
             panel.SetActive(false);
             Time.timeScale = 1f;
+            Picked?.Invoke();
             onChosen?.Invoke();
         }
     }
