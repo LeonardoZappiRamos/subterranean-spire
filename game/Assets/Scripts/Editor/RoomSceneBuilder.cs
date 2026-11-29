@@ -6,6 +6,7 @@ using SubterraneanSpire.Combat;
 using SubterraneanSpire.Enemies;
 using SubterraneanSpire.Feel;
 using SubterraneanSpire.Items;
+using SubterraneanSpire.Leaderboard;
 using SubterraneanSpire.Player;
 using SubterraneanSpire.Rooms;
 using SubterraneanSpire.Score;
@@ -29,6 +30,8 @@ namespace SubterraneanSpire.EditorTools
     {
         const string ArtDir = "Assets/Art/Placeholder";
         const string AudioDir = "Assets/Audio";
+        // Render URL from render.yaml (service name). Use http://localhost:8080 with docker compose.
+        const string ApiUrl = "https://subterranean-spire-api.onrender.com";
         const string PrefabDir = "Assets/Prefabs";
         const string EnemyDataDir = "Assets/Data/Enemies";
         const string ItemDataDir = "Assets/Data/Items";
@@ -95,7 +98,7 @@ namespace SubterraneanSpire.EditorTools
             feedback(player.gameObject, new Color32(230, 40, 60, 255), 0.25f, 0.4f,  // getting hit should be felt
                 Clip("player_hurt"), Clip("player_die"));
             var trapdoor = BuildTrapdoor();
-            var run = BuildRun(rooms, enemies, player, trapdoor, BuildItems());
+            var run = BuildRun(rooms, enemies, player, trapdoor, BuildItems(), camera);
             BuildAudio(camera, player, run, trapdoor);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -119,6 +122,7 @@ namespace SubterraneanSpire.EditorTools
             ppc.assetsPPU = Ppu;
             ppc.refResolutionX = RefWidth;
             ppc.refResolutionY = RefHeight;
+            ppc.cropFrameX = ppc.cropFrameY = true;  // integer zoom with black bars, so the UI frame can match it
             return go;
         }
 
@@ -243,11 +247,12 @@ namespace SubterraneanSpire.EditorTools
             return go.GetComponent<Trapdoor>();
         }
 
-        static GameObject BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor, ItemData[] items)
+        static GameObject BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor, ItemData[] items,
+            GameObject camera)
         {
             var go = new GameObject("Run", typeof(WaveSpawner), typeof(RoomController), typeof(RunItemManager),
-                typeof(ScoreSystem), typeof(Hud), typeof(RunScreens));
-            var canvas = BuildCanvas();
+                typeof(ScoreSystem), typeof(Hud), typeof(RunScreens), typeof(LeaderboardManager), typeof(PodiumScreen));
+            var canvas = BuildCanvas(camera);
 
             var score = new SerializedObject(go.GetComponent<ScoreSystem>());
             score.FindProperty("rooms").objectReferenceValue = go.GetComponent<RoomController>();
@@ -268,11 +273,21 @@ namespace SubterraneanSpire.EditorTools
             BuildItemChoiceUI(itemManager, canvas);
             itemManager.ApplyModifiedPropertiesWithoutUndo();
 
+            var leaderboard = new SerializedObject(go.GetComponent<LeaderboardManager>());
+            leaderboard.FindProperty("baseUrl").stringValue = ApiUrl;
+            leaderboard.ApplyModifiedPropertiesWithoutUndo();
+
+            var podium = new SerializedObject(go.GetComponent<PodiumScreen>());
+            podium.FindProperty("leaderboard").objectReferenceValue = go.GetComponent<LeaderboardManager>();
+
             var screens = new SerializedObject(go.GetComponent<RunScreens>());
             screens.FindProperty("player").objectReferenceValue = player;
             screens.FindProperty("score").objectReferenceValue = go.GetComponent<ScoreSystem>();
-            BuildScreensUI(screens, canvas);  // last: drawn over everything
+            screens.FindProperty("leaderboard").objectReferenceValue = go.GetComponent<LeaderboardManager>();
+            screens.FindProperty("podium").objectReferenceValue = go.GetComponent<PodiumScreen>();
+            BuildScreensUI(screens, podium, canvas);  // last: drawn over everything
             screens.ApplyModifiedPropertiesWithoutUndo();
+            podium.ApplyModifiedPropertiesWithoutUndo();
 
             var scaling = AssetDatabase.LoadAssetAtPath<FloorScaling>(FloorScalingPath);
             if (scaling == null)  // created once, so Inspector tuning survives rebuilds
@@ -324,17 +339,22 @@ namespace SubterraneanSpire.EditorTools
             return item;
         }
 
-        static Transform BuildCanvas()
+        // Returns the 640x360 "Frame" (2x the game's pixel resolution) that all UI is built in. It sits centred
+        // over the camera's cropped pixel-perfect frame at any window size (see PixelPerfectCanvas).
+        static Transform BuildCanvas(GameObject camera)
         {
             new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
 
-            var canvasGo = new GameObject("UI", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var canvasGo = new GameObject("UI", typeof(Canvas), typeof(GraphicRaycaster), typeof(PixelPerfectCanvas));
             canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = canvasGo.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(640, 360);  // 2x the game's pixel resolution
-            scaler.matchWidthOrHeight = 0.5f;
-            return canvasGo.transform;
+            var fit = new SerializedObject(canvasGo.GetComponent<PixelPerfectCanvas>());
+            fit.FindProperty("pixelCamera").objectReferenceValue = camera.GetComponent<PixelPerfectCamera>();
+            fit.ApplyModifiedPropertiesWithoutUndo();
+
+            var frame = UiObject("Frame", canvasGo.transform);
+            frame.anchorMin = frame.anchorMax = new Vector2(0.5f, 0.5f);
+            frame.sizeDelta = new Vector2(RefWidth * 2, RefHeight * 2);
+            return frame;
         }
 
         // A strip over the room's top wall row: hearts left, floor centre, score + combo right.
@@ -420,29 +440,97 @@ namespace SubterraneanSpire.EditorTools
             panel.gameObject.SetActive(false);
         }
 
-        // Menu (title, controls, Play) and Game Over (summary, Play again, Menu); fills RunScreens' UI fields.
-        static void BuildScreensUI(SerializedObject screens, Transform canvas)
+        // Menu (title, controls, Play, Leaderboard), Game Over (summary, name, Submit, Menu) and the podium;
+        // fills RunScreens' and PodiumScreen's UI fields.
+        static void BuildScreensUI(SerializedObject screens, SerializedObject podiumScreen, Transform canvas)
         {
             var yellow = new Color32(255, 230, 90, 255);
+            var grey = new Color32(150, 140, 170, 255);
 
             var menu = Overlay("Menu", canvas, 0.9f);
             Label(menu, "Title", "SUBTERRANEAN SPIRE", 40, yellow, new Vector2(0f, 0.68f), new Vector2(1f, 0.88f));
-            Label(menu, "Controls", "WASD  move\nArrows  shoot", 18, Color.white, new Vector2(0f, 0.4f), new Vector2(1f, 0.62f));
-            var play = MenuButton(menu, "Play", "Play  [Enter]", new Vector2(0f, -70f));
+            Label(menu, "Controls", "WASD  move\nArrows  shoot", 18, Color.white, new Vector2(0f, 0.44f), new Vector2(1f, 0.64f));
+            var play = MenuButton(menu, "Play", "Play  [Enter]", new Vector2(0f, -40f));
+            var openBoard = MenuButton(menu, "Leaderboard", "Leaderboard  [L]", new Vector2(0f, -90f));
 
             var gameOver = Overlay("GameOver", canvas, 0.85f);
-            Label(gameOver, "Title", "GAME OVER", 40, new Color32(230, 40, 60, 255), new Vector2(0f, 0.76f), new Vector2(1f, 0.92f));
-            var summary = Label(gameOver, "Summary", "", 20, Color.white, new Vector2(0f, 0.38f), new Vector2(1f, 0.74f));
-            var retry = MenuButton(gameOver, "Retry", "Play again  [Enter]", new Vector2(-110f, -110f));
-            var toMenu = MenuButton(gameOver, "ToMenu", "Menu  [Esc]", new Vector2(110f, -110f));
+            Label(gameOver, "Title", "GAME OVER", 40, new Color32(230, 40, 60, 255), new Vector2(0f, 0.8f), new Vector2(1f, 0.94f));
+            var summary = Label(gameOver, "Summary", "", 18, Color.white, new Vector2(0f, 0.5f), new Vector2(1f, 0.8f));
+            var hint = Label(gameOver, "NameHint", "", 14, grey, new Vector2(0f, 0.4f), new Vector2(1f, 0.48f));
+            var nameInput = NameInput(gameOver, new Vector2(0f, -45f));
+            var submit = MenuButton(gameOver, "Submit", "Submit  [Enter]", new Vector2(-110f, -110f));
+            var gameOverMenu = MenuButton(gameOver, "ToMenu", "Menu  [Esc]", new Vector2(110f, -110f));
+
+            var board = Overlay("Podium", canvas, 0.92f);
+            Label(board, "Title", "PODIUM", 28, yellow, new Vector2(0f, 0.89f), new Vector2(1f, 0.98f));
+            // 1st in the middle and tallest, 2nd left, 3rd right; name + score above each block.
+            var places = new Object[3];
+            Color32[] medal = { new Color32(255, 200, 40, 255), new Color32(190, 190, 210, 255), new Color32(205, 125, 60, 255) };
+            float[] x = { 0f, -140f, 140f }, height = { 70f, 50f, 36f };
+            for (var i = 0; i < 3; i++)
+            {
+                var block = UiObject($"Place{i + 1}", board, typeof(Image));
+                block.anchorMin = block.anchorMax = new Vector2(0.5f, 0.5f);
+                block.pivot = new Vector2(0.5f, 0f);
+                block.sizeDelta = new Vector2(130f, height[i]);
+                block.anchoredPosition = new Vector2(x[i], 20f);
+                block.GetComponent<Image>().color = medal[i];
+                Label(block, "Number", $"{i + 1}", 22, new Color32(27, 20, 36, 255), Vector2.zero, Vector2.one);
+
+                var label = Label(block, "Entry", "-", 14, Color.white, new Vector2(-0.1f, 1f), new Vector2(1.1f, 1f));
+                label.rectTransform.sizeDelta = new Vector2(0f, 40f);
+                label.rectTransform.pivot = new Vector2(0.5f, 0f);
+                places[i] = label;
+            }
+            var status = Label(board, "Status", "", 16, Color.white, new Vector2(0f, 0.46f), new Vector2(1f, 0.56f));
+            var list = Label(board, "List", "", 11, Color.white, new Vector2(0.15f, 0.16f), new Vector2(0.85f, 0.45f));
+            list.alignment = TextAlignmentOptions.Top;
+            var retry = MenuButton(board, "Retry", "Play again  [Enter]", new Vector2(-110f, -147f));
+            var podiumMenu = MenuButton(board, "ToMenu", "Menu  [Esc]", new Vector2(110f, -147f));
 
             screens.FindProperty("menu").objectReferenceValue = menu.gameObject;
             screens.FindProperty("playButton").objectReferenceValue = play;
+            screens.FindProperty("leaderboardButton").objectReferenceValue = openBoard;
             screens.FindProperty("gameOver").objectReferenceValue = gameOver.gameObject;
             screens.FindProperty("summary").objectReferenceValue = summary;
+            screens.FindProperty("nameInput").objectReferenceValue = nameInput;
+            screens.FindProperty("nameHint").objectReferenceValue = hint;
+            screens.FindProperty("submitButton").objectReferenceValue = submit;
+            screens.FindProperty("gameOverMenuButton").objectReferenceValue = gameOverMenu;
             screens.FindProperty("retryButton").objectReferenceValue = retry;
-            screens.FindProperty("menuButton").objectReferenceValue = toMenu;
+            screens.FindProperty("podiumMenuButton").objectReferenceValue = podiumMenu;
+
+            podiumScreen.FindProperty("panel").objectReferenceValue = board.gameObject;
+            SetArray(podiumScreen.FindProperty("podium"), places);
+            podiumScreen.FindProperty("list").objectReferenceValue = list;
+            podiumScreen.FindProperty("status").objectReferenceValue = status;
+
             gameOver.gameObject.SetActive(false);
+            board.gameObject.SetActive(false);
+        }
+
+        static TMP_InputField NameInput(RectTransform parent, Vector2 offsetFromCentre)
+        {
+            // TMP's own factory builds the viewport/text/placeholder hierarchy an input field needs.
+            var go = TMP_DefaultControls.CreateInputField(new TMP_DefaultControls.Resources());
+            go.name = "NameInput";
+            var rect = (RectTransform)go.transform;
+            rect.SetParent(parent, false);
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(220f, 34f);
+            rect.anchoredPosition = offsetFromCentre;
+            go.GetComponent<Image>().color = new Color32(46, 41, 60, 255);
+
+            var input = go.GetComponent<TMP_InputField>();
+            input.characterLimit = 16;  // API limit
+            input.textComponent.fontSize = 18;
+            input.textComponent.color = Color.white;
+            input.textComponent.alignment = TextAlignmentOptions.Center;
+            var placeholder = (TMP_Text)input.placeholder;
+            placeholder.text = "Name";
+            placeholder.fontSize = 18;
+            placeholder.alignment = TextAlignmentOptions.Center;
+            return input;
         }
 
         static RectTransform Overlay(string name, Transform canvas, float alpha)

@@ -1,6 +1,6 @@
 # Roadmap — Subterranean Spire (MVP em 4 semanas)
 
-Status atual: **Semana 3 concluída**, próxima: **Semana 4**.
+Status atual: **Semana 4 em andamento** (pódio pronto, config de deploy pronta; próximo: deploy no Render).
 Última atualização: 2026-11-28.
 
 Baseado na seção 5 da [GDD](Subterranean%20Spire%20-%20Game%20Design%20Document%20(GDD).pdf). Decisões tomadas depois da GDD estão em [AGENTS.md](AGENTS.md#scope-decisions).
@@ -47,7 +47,7 @@ Legenda: `[x]` pronto · `[ ]` pendente
 ## Semana 4 — API & Publicação
 
 - [ ] Deploy da API (Render / Railway / Fly.io) com HTTPS
-- [ ] Tela de Pódio / Leaderboard (top 3 em destaque + posição do jogador)
+- [x] Tela de Pódio / Leaderboard (top 3 em destaque + posição do jogador)
 - [ ] Build WebGL e Windows publicados no itch.io
 - [ ] Repositório público no GitHub com README
 

@@ -11,9 +11,13 @@ Design: [Subterranean Spire - Game Design Document (GDD).pdf](Subterranean%20Spi
 
 ## Game
 
-1. Unity Hub → **Add → Add project from disk** → select `game/`, pick a Unity 6 LTS editor. Unity generates `ProjectSettings/` and `Packages/` on first open; commit them and the `.meta` files.
-2. Package Manager: install **2D** (Sprite, Tilemap, Aseprite Importer, Pixel Perfect) and **Input System**.
-3. Add `LeaderboardManager` to a persistent GameObject and set `baseUrl` (default `http://localhost:8080`).
+WASD moves, arrow keys shoot. Clear the room, pick an item, drop through the trapdoor; every floor is harder. Kills build a combo (up to 5x) that multiplies your points; getting hit resets it.
+
+1. Open `game/` in Unity Hub with editor **6000.6.11f1** (packages are already in `Packages/manifest.json`).
+2. Placeholder assets come from scripts: `python game/ArtSource/hero_sprites.py`, `enemy_sprites.py` (need Pillow) and `sfx.py` (stdlib only). The generated files are committed, so this is only needed after editing them.
+3. **Spire → Build Placeholder Room Scene** rebuilds `Assets/Scenes/Room.unity` (rooms, enemies, UI, audio, leaderboard). Press Play.
+
+The leaderboard URL is `ApiUrl` in `Assets/Scripts/Editor/RoomSceneBuilder.cs` (set on `LeaderboardManager.baseUrl`); point it at `http://localhost:8080` to play against `docker compose`.
 
 Leaderboard flow: health check (`GET /health`) picks `HttpLeaderboardService` or `LocalFallbackLeaderboardService`. Scores that fail to reach the API are queued in PlayerPrefs and re-sent on the next successful health check (boot, game over, opening the leaderboard). Each run has a `runId` GUID so re-sends never duplicate.
 
@@ -36,4 +40,19 @@ Config (`appsettings.json` or env vars, `__` for nesting):
 - `ScoreCaps__MaxPointsPerFloor`, `ScoreCaps__MinSecondsPerFloor`: sanity caps; tune once the scoring formula is final.
 - `Cors__Origins__0`, `Cors__Origins__1`...: allowed browser origins (itch.io WebGL runs on `https://html-classic.itch.zone`).
 
-Deploy (Render / Railway / Fly.io): Docker build with context = repo root and Dockerfile `api/Dockerfile`; container listens on 8080.
+- `ConnectionStrings__Default` also accepts a `postgres://user:pass@host:port/db` URL (what Render hands out); it is converted on startup.
+
+### Deploy (Render)
+
+[`render.yaml`](render.yaml) is a Blueprint for the API (Docker, free plan) plus a free Postgres:
+
+1. Render Dashboard → **New → Blueprint** → pick this repo → **Apply**.
+2. Wait for the first deploy, then check `https://subterranean-spire-api.onrender.com/health` returns 200. If Render gives the service another URL, update `ApiUrl` in the room builder and rebuild the scene.
+
+Free web services sleep after 15 minutes idle (the first request takes ~30 s; the game falls back to local scores and syncs later). Free Postgres databases are deleted after 30 days unless upgraded.
+
+## Publishing (itch.io)
+
+1. Unity: **File → Build Profiles** → Web → **Build** into `game/Builds/Web/`; Windows → **Build** into `game/Builds/Windows/`. For Web, set *Player Settings → Publishing Settings → Decompression Fallback* on (itch.io does not send the Brotli/gzip headers Unity expects).
+2. itch.io → **Create new project** → Kind: **HTML**. Upload `game/Builds/Web/` zipped and tick *This file will be played in the browser* (viewport 1280x720). Upload `game/Builds/Windows/` zipped as a downloadable.
+3. The API already allows the itch.io player origin (`https://html-classic.itch.zone`) in `Cors:Origins`.
