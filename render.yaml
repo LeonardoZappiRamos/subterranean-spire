@@ -1,0 +1,24 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> pick this repo.
+# HTTPS is automatic on https://<service-name>.onrender.com.
+services:
+  - type: web
+    name: subterranean-spire-api
+    runtime: docker
+    plan: free                      # sleeps after 15 min idle; the game's local fallback covers the cold start
+    dockerContext: .                # the API links game/Assets/Scripts/Shared/ScoreContracts.cs
+    dockerfilePath: ./api/Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT                   # the container listens on 8080 (aspnet image default)
+        value: "8080"
+      - key: ConnectionStrings__Default
+        fromDatabase:               # a postgresql:// URL; ConnectionString.Normalize converts it
+          name: subterranean-spire-db
+          property: connectionString
+
+databases:
+  - name: subterranean-spire-db
+    plan: free                      # Render deletes free databases after 30 days; upgrade to keep scores
+    databaseName: spire
+    user: spire

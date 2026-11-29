@@ -6,8 +6,8 @@ using SubterraneanSpire.Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var connectionString = builder.Configuration.GetConnectionString("Default")
-    ?? throw new InvalidOperationException("ConnectionStrings:Default is not set");
+var connectionString = ConnectionString.Normalize(builder.Configuration.GetConnectionString("Default")
+    ?? throw new InvalidOperationException("ConnectionStrings:Default is not set"));
 var caps = builder.Configuration.GetSection("ScoreCaps").Get<ScoreCaps>()
     ?? throw new InvalidOperationException("ScoreCaps is not set");
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
