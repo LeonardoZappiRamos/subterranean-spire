@@ -2,7 +2,6 @@ using System;
 using SubterraneanSpire.Combat;
 using SubterraneanSpire.Items;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using Random = UnityEngine.Random;
 
 namespace SubterraneanSpire.Rooms
@@ -17,7 +16,6 @@ namespace SubterraneanSpire.Rooms
         [SerializeField] Trapdoor trapdoor;
         [SerializeField] HealthSystem player;
         [SerializeField] RunItemManager items;
-        [SerializeField] float restartDelay = 1.5f;  // seconds; Game Over screen replaces this in week 3
 
         public int Floor { get; private set; }
 
@@ -31,7 +29,6 @@ namespace SubterraneanSpire.Rooms
         void Start()
         {
             trapdoor.Entered += Descend;
-            player.Died += () => Invoke(nameof(Restart), restartDelay);
             Descend();
         }
 
@@ -70,7 +67,5 @@ namespace SubterraneanSpire.Rooms
             RoomCleared?.Invoke();
             items.Offer(() => trapdoor.SetOpen(true));
         }
-
-        void Restart() => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 }

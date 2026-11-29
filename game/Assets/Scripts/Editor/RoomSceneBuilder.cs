@@ -8,6 +8,7 @@ using SubterraneanSpire.Items;
 using SubterraneanSpire.Player;
 using SubterraneanSpire.Rooms;
 using SubterraneanSpire.Score;
+using SubterraneanSpire.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -202,7 +203,7 @@ namespace SubterraneanSpire.EditorTools
         static void BuildRun(RoomLayout[] rooms, EnemyData[] enemies, HealthSystem player, Trapdoor trapdoor, ItemData[] items)
         {
             var go = new GameObject("Run", typeof(WaveSpawner), typeof(RoomController), typeof(RunItemManager),
-                typeof(ScoreSystem), typeof(Hud));
+                typeof(ScoreSystem), typeof(Hud), typeof(RunScreens));
             var canvas = BuildCanvas();
 
             var score = new SerializedObject(go.GetComponent<ScoreSystem>());
@@ -223,6 +224,12 @@ namespace SubterraneanSpire.EditorTools
             itemManager.FindProperty("health").objectReferenceValue = player;
             BuildItemChoiceUI(itemManager, canvas);
             itemManager.ApplyModifiedPropertiesWithoutUndo();
+
+            var screens = new SerializedObject(go.GetComponent<RunScreens>());
+            screens.FindProperty("player").objectReferenceValue = player;
+            screens.FindProperty("score").objectReferenceValue = go.GetComponent<ScoreSystem>();
+            BuildScreensUI(screens, canvas);  // last: drawn over everything
+            screens.ApplyModifiedPropertiesWithoutUndo();
 
             var scaling = AssetDatabase.LoadAssetAtPath<FloorScaling>(FloorScalingPath);
             if (scaling == null)  // created once, so Inspector tuning survives rebuilds
@@ -367,6 +374,52 @@ namespace SubterraneanSpire.EditorTools
             SetArray(manager.FindProperty("names"), names);
             SetArray(manager.FindProperty("descriptions"), descriptions);
             panel.gameObject.SetActive(false);
+        }
+
+        // Menu (title, controls, Play) and Game Over (summary, Play again, Menu); fills RunScreens' UI fields.
+        static void BuildScreensUI(SerializedObject screens, Transform canvas)
+        {
+            var yellow = new Color32(255, 230, 90, 255);
+
+            var menu = Overlay("Menu", canvas, 0.9f);
+            Label(menu, "Title", "SUBTERRANEAN SPIRE", 40, yellow, new Vector2(0f, 0.68f), new Vector2(1f, 0.88f));
+            Label(menu, "Controls", "WASD  move\nArrows  shoot", 18, Color.white, new Vector2(0f, 0.4f), new Vector2(1f, 0.62f));
+            var play = MenuButton(menu, "Play", "Play  [Enter]", new Vector2(0f, -70f));
+
+            var gameOver = Overlay("GameOver", canvas, 0.85f);
+            Label(gameOver, "Title", "GAME OVER", 40, new Color32(230, 40, 60, 255), new Vector2(0f, 0.76f), new Vector2(1f, 0.92f));
+            var summary = Label(gameOver, "Summary", "", 20, Color.white, new Vector2(0f, 0.38f), new Vector2(1f, 0.74f));
+            var retry = MenuButton(gameOver, "Retry", "Play again  [Enter]", new Vector2(-110f, -110f));
+            var toMenu = MenuButton(gameOver, "ToMenu", "Menu  [Esc]", new Vector2(110f, -110f));
+
+            screens.FindProperty("menu").objectReferenceValue = menu.gameObject;
+            screens.FindProperty("playButton").objectReferenceValue = play;
+            screens.FindProperty("gameOver").objectReferenceValue = gameOver.gameObject;
+            screens.FindProperty("summary").objectReferenceValue = summary;
+            screens.FindProperty("retryButton").objectReferenceValue = retry;
+            screens.FindProperty("menuButton").objectReferenceValue = toMenu;
+            gameOver.gameObject.SetActive(false);
+        }
+
+        static RectTransform Overlay(string name, Transform canvas, float alpha)
+        {
+            var panel = UiObject(name, canvas, typeof(Image));
+            Stretch(panel, Vector2.zero, Vector2.one);
+            panel.GetComponent<Image>().color = new Color(0.04f, 0.03f, 0.06f, alpha);
+            return panel;
+        }
+
+        static Button MenuButton(RectTransform parent, string name, string text, Vector2 offsetFromCentre)
+        {
+            var rect = UiObject(name, parent, typeof(Image), typeof(Button));
+            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(200f, 40f);
+            rect.anchoredPosition = offsetFromCentre;
+            rect.GetComponent<Image>().color = new Color32(46, 41, 60, 255);
+            var button = rect.GetComponent<Button>();
+            button.targetGraphic = rect.GetComponent<Image>();
+            Label(rect, "Label", text, 18, Color.white, Vector2.zero, Vector2.one);
+            return button;
         }
 
         static RectTransform UiObject(string name, Transform parent, params Type[] components)
