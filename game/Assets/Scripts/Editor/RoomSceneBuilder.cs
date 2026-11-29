@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using SubterraneanSpire.Combat;
 using SubterraneanSpire.Enemies;
+using SubterraneanSpire.Feel;
 using SubterraneanSpire.Items;
 using SubterraneanSpire.Player;
 using SubterraneanSpire.Rooms;
@@ -82,13 +83,15 @@ namespace SubterraneanSpire.EditorTools
 
             var projectilePrefab = BuildProjectilePrefab("Projectile", projectileSprite);
             var enemyProjectilePrefab = BuildProjectilePrefab("EnemyProjectile", enemyProjectileSprite);
-            var enemies = BuildEnemies(enemySprites, frictionless, enemyProjectilePrefab);
+            var feedback = FeedbackBuilder();
+            var enemies = BuildEnemies(enemySprites, frictionless, enemyProjectilePrefab, feedback);
             var rooms = BuildRoomPrefabs(floorTile, wallTile, rockTile);
 
             var center = new Vector3(RoomWidth / 2f, RoomHeight / 2f, 0f);
 
             BuildCamera(center);
             var player = BuildPlayer(center, hero, frictionless, projectilePrefab);
+            feedback(player.gameObject, new Color32(230, 40, 60, 255), 0.25f, 0.4f);  // getting hit should be felt
             BuildRun(rooms, enemies, player, BuildTrapdoor(), BuildItems());
 
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -99,7 +102,7 @@ namespace SubterraneanSpire.EditorTools
 
         static void BuildCamera(Vector3 center)
         {
-            var go = new GameObject("Main Camera", typeof(Camera), typeof(PixelPerfectCamera)) { tag = "MainCamera" };
+            var go = new GameObject("Main Camera", typeof(Camera), typeof(PixelPerfectCamera), typeof(CameraShake)) { tag = "MainCamera" };
             go.transform.position = center + Vector3.back * 10f;
 
             var cam = go.GetComponent<Camera>();
@@ -496,12 +499,16 @@ namespace SubterraneanSpire.EditorTools
         }
 
         // Normal kinds first (same order as EnemyRows), then their Elite variants.
-        static EnemyData[] BuildEnemies(Sprite[][] sprites, PhysicsMaterial2D material, Projectile enemyProjectile)
+        static EnemyData[] BuildEnemies(Sprite[][] sprites, PhysicsMaterial2D material, Projectile enemyProjectile, Feedback feedback)
         {
-            var chaser = BuildEnemyPrefab<Chaser>("Chaser", sprites[0], material, null);
+            // Death bursts in each kind's body colour (see ArtSource/enemy_sprites.py).
+            var chaser = BuildEnemyPrefab<Chaser>("Chaser", sprites[0], material, null,
+                go => feedback(go, new Color32(96, 220, 72, 255), 0f, 0.12f));
             var shooter = BuildEnemyPrefab<Shooter>("Shooter", sprites[1], material,
-                s => s.FindProperty("projectilePrefab").objectReferenceValue = enemyProjectile);
-            var charger = BuildEnemyPrefab<Charger>("Charger", sprites[2], material, null);
+                s => s.FindProperty("projectilePrefab").objectReferenceValue = enemyProjectile,
+                go => feedback(go, new Color32(196, 72, 230, 255), 0f, 0.12f));
+            var charger = BuildEnemyPrefab<Charger>("Charger", sprites[2], material, null,
+                go => feedback(go, new Color32(255, 150, 40, 255), 0f, 0.12f));
 
             var elite = new Color(1f, 0.55f, 0.55f);
             const float eliteWeight = 0.35f;  // with all six unlocked, about 1 in 4 spawns is Elite
@@ -516,10 +523,11 @@ namespace SubterraneanSpire.EditorTools
             };
         }
 
-        static Enemy BuildEnemyPrefab<T>(string name, Sprite[] frames, PhysicsMaterial2D material, Action<SerializedObject> configure)
-            where T : Enemy
+        static Enemy BuildEnemyPrefab<T>(string name, Sprite[] frames, PhysicsMaterial2D material, Action<SerializedObject> configure,
+            Action<GameObject> addFeedback) where T : Enemy
         {
             var go = new GameObject(name, typeof(SpriteRenderer), typeof(Rigidbody2D), typeof(CircleCollider2D), typeof(T));
+            addFeedback(go);
 
             var renderer = go.GetComponent<SpriteRenderer>();
             renderer.sprite = frames[0];
@@ -563,6 +571,72 @@ namespace SubterraneanSpire.EditorTools
             data.prefab = prefab;
             EditorUtility.SetDirty(data);
             return data;
+        }
+
+        // Adds HitFeedback to a GameObject: death colour, hit shake, death shake (tiles).
+        delegate void Feedback(GameObject go, Color deathColor, float hitShake, float deathShake);
+
+        // Shared flash material and particle prefabs, then a function that wires them onto an object.
+        static Feedback FeedbackBuilder()
+        {
+            // GUI/Text Shader draws texture alpha x vertex colour: the sprite as a solid white silhouette.
+            var flash = new Material(Shader.Find("GUI/Text Shader"));
+            AssetDatabase.CreateAsset(flash, ArtDir + "/Flash.mat");
+            var particleMaterial = new Material(Shader.Find("Sprites/Default"));
+            AssetDatabase.CreateAsset(particleMaterial, ArtDir + "/Particle.mat");
+
+            var sparks = BuildParticlePrefab("HitSparks", particleMaterial, count: 5, speed: 3f, lifetime: 0.2f, pixels: 1);
+            var burst = BuildParticlePrefab("DeathBurst", particleMaterial, count: 16, speed: 4f, lifetime: 0.45f, pixels: 2);
+
+            return (go, deathColor, hitShake, deathShake) =>
+            {
+                var feel = new SerializedObject(go.AddComponent<HitFeedback>());
+                feel.FindProperty("flashMaterial").objectReferenceValue = flash;
+                feel.FindProperty("hitParticles").objectReferenceValue = sparks;
+                feel.FindProperty("deathParticles").objectReferenceValue = burst;
+                feel.FindProperty("deathColor").colorValue = deathColor;
+                feel.FindProperty("hitShake").floatValue = hitShake;
+                feel.FindProperty("deathShake").floatValue = deathShake;
+                feel.ApplyModifiedPropertiesWithoutUndo();
+            };
+        }
+
+        // One-shot burst of square pixels flying outward and slowing down; destroys itself when done.
+        static ParticleSystem BuildParticlePrefab(string name, Material material, int count, float speed, float lifetime, int pixels)
+        {
+            var go = new GameObject(name, typeof(ParticleSystem));
+            var particles = go.GetComponent<ParticleSystem>();
+
+            var main = particles.main;
+            main.playOnAwake = false;  // HitFeedback sets the colour, then plays
+            main.loop = false;
+            main.duration = lifetime;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime * 0.6f, lifetime);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(speed * 0.5f, speed);
+            main.startSize = (float)pixels / Ppu;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.stopAction = ParticleSystemStopAction.Destroy;
+
+            var emission = particles.emission;
+            emission.rateOverTime = 0f;
+            emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)count) });
+
+            var shape = particles.shape;
+            shape.shapeType = ParticleSystemShapeType.Circle;
+            shape.radius = 0.1f;
+
+            var limit = particles.limitVelocityOverLifetime;
+            limit.enabled = true;
+            limit.limit = 0f;
+            limit.dampen = 0.15f;  // fast pop, then drift to a stop
+
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.sortingOrder = 11;  // over the player
+
+            var prefab = PrefabUtility.SaveAsPrefabAsset(go, $"{PrefabDir}/{name}.prefab");
+            Object.DestroyImmediate(go);
+            return prefab.GetComponent<ParticleSystem>();
         }
 
         static Projectile BuildProjectilePrefab(string name, Sprite sprite)
